@@ -67,6 +67,22 @@ test("a race starts and drives on every track without script errors", async (t) 
   }
 });
 
+test("nitro drains at a rate that makes a full tank last about four and a half seconds", async (t) => {
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0 });
+  const tank = () => page.evaluate(() => new DOMMatrix(document.getElementById("nbar").style.transform).a);
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.keyboard.down("ArrowUp");
+  await page.clock.runFor(1500); // slow enough to stay on the road without steering
+  const before = await tank();
+  await page.keyboard.down("Space");
+  await page.clock.runFor(1000);
+  const used = before - await tank();
+  assert.ok(used > 0.2 && used < 0.24, `one second of nitro used ${used} of the tank`);
+  assert.deepEqual(errors, []);
+});
+
 /* ---------- two-player lobby ---------- */
 // The player stays parked, so the player's car only ever changes lane when the friend bumps it.
 async function joinFriend(t, role) {

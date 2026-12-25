@@ -2026,11 +2026,11 @@ button.small.alt { padding: 6px 7px; }
     steerVis += ((left ? -steerAmt : right ? steerAmt : 0) - steerVis) * Math.min(1, dt * 9);
 
     nitroOn = !!(nit && nitro > 0.02 && speed > maxSpeed * 0.15 && state === "race");
-    if (nitroOn) { nitro = Math.max(0, nitro - dt * 0.3); } else { nitro = Math.min(1, nitro + dt * 0.05); }
+    if (nitroOn) { nitro = Math.max(0, nitro - dt * 0.22); } else { nitro = Math.min(1, nitro + dt * 0.05); }
     boost += ((nitroOn ? 1 : 0) - boost) * Math.min(1, dt * 5);
-    var curMax = maxSpeed * (1 + 0.3 * boost);
+    var curMax = maxSpeed * (1 + 0.25 * boost);
 
-    if (gas) speed += (nitroOn ? accel * 2.4 : accel) * dt;
+    if (gas) speed += (nitroOn ? accel * 1.9 : accel) * dt;
     else if (brk) speed += braking * dt;
     else speed += decel * dt;
     braking_ = !!brk && speed > 100;
@@ -2407,6 +2407,31 @@ button.small.alt { padding: 6px 7px; }
     if (y > clipY) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, clipY); ctx.clip(); fn(); ctx.restore(); } else fn();
   }
 
+  // Side blur at high speed: halve a strip from each edge until it is soft, fade it towards the road, and stretch it back.
+  // This works on the small game canvas, so it stays cheap on phones, unlike a CSS blur over the full screen.
+  var blurSteps = [[2, 2], [4, 4], [8, 4]].map(function (div) {
+    var c = document.createElement("canvas"); return { cv: c, g: c.getContext("2d"), dx: div[0], dy: div[1] };
+  });
+  function drawSideBlur(amount) {
+    var sw = Math.round(W * 0.26 / 8) * 8;
+    ctx.save();
+    ctx.imageSmoothingEnabled = true; ctx.globalAlpha = amount;
+    for (var side = 0; side < 2; side++) {
+      var sx = side ? W - sw : 0, src = cv, srcX = sx, srcW = sw, srcH = H;
+      for (var i = 0; i < blurSteps.length; i++) {
+        var st = blurSteps[i], w = sw / st.dx, h = Math.round(H / st.dy);
+        if (st.cv.width !== w || st.cv.height !== h) { st.cv.width = w; st.cv.height = h; }
+        st.g.globalCompositeOperation = "copy"; st.g.drawImage(src, srcX, 0, srcW, srcH, 0, 0, w, h);
+        src = st.cv; srcX = 0; srcW = w; srcH = h;
+      }
+      var fade = st.g.createLinearGradient(side ? w : 0, 0, side ? 0 : w, 0);
+      fade.addColorStop(0, "rgba(0,0,0,0.9)"); fade.addColorStop(0.4, "rgba(0,0,0,0.65)"); fade.addColorStop(1, "rgba(0,0,0,0)");
+      st.g.globalCompositeOperation = "destination-in"; st.g.fillStyle = fade; st.g.fillRect(0, 0, w, h);
+      ctx.drawImage(st.cv, 0, 0, w, h, sx, 0, sw, H);
+    }
+    ctx.restore();
+  }
+
   function render() {
     var fov = fovBase + 14 * boost;
     var cd = 1 / Math.tan((fov / 2) * Math.PI / 180);
@@ -2506,6 +2531,9 @@ button.small.alt { padding: 6px 7px; }
     if (THEME.fx) drawFX();
     if (THEME.rain) drawRain();
     ctx.restore();
+    // Starts at 255 km/h, is under half strength at the normal 300 top speed, and peaks at 375 on nitro.
+    var rush = clamp((speed / maxSpeed - 0.85) / 0.4, 0, 1);
+    if (rush > 0.02 && state !== "title") drawSideBlur(rush);
 
     if (flash > 0) { ctx.fillStyle = "rgba(255,255,255," + (flash * 0.45).toFixed(2) + ")"; ctx.fillRect(0, 0, W, H); }
   }
