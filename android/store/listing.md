@@ -4,26 +4,26 @@
 
 **App name** (30 characters at most): Redline Coast
 
-**Short description** (80 at most): Retro arcade racing: 9 tracks, wild weather, near misses and friend lobbies.
+**Short description** (80 at most): Retro arcade racing: 15 tracks, wild weather, near misses and friend lobbies.
 
 **Full description:**
 
 Floor it down the coast. Redline Coast is a pixel-art arcade racer about beating the clock, threading traffic and saving your nitro for the right straight.
 
-- 9 tracks, from a sunset shoreline to a rainbow road in space
+- 15 tracks, from a sunset shoreline to a neon city and a rainbow road in space
 - A new random road every race, or a set track to master
 - Sunny, cloudy and rainy skies
 - 3 difficulties and 5 traffic levels
 - Near-miss bonuses for cutting it close
-- A garage of car bodies, spoilers, paint and nitro colors
+- Player levels and a garage of car bodies, spoilers, paint and nitro colors
 - Touch and game controller support
-- Friend lobbies: share a 4-digit code and race the same road live
+- Friend lobbies: share a code, start together and watch the finish
 
 Solo races work offline. No ads, no accounts, no purchases.
 
 **Category:** Game, Racing
 
-**Privacy policy:** https://kidkatkevin-commits.github.io/Redline-Coast/privacy.html
+**Privacy policy:** https://kidkatkevin-commits.github.io/Redline-Coast/privacy.html (public once this is merged)
 
 ## Images
 
@@ -31,7 +31,7 @@ Solo races work offline. No ads, no accounts, no purchases.
 | --- | --- |
 | App icon | `icon-512.png` |
 | Feature graphic | `feature-graphic.png` |
-| Phone screenshots | `phone-1-coast.png` to `phone-5-magma.png` |
+| Phone screenshots | `phone-1-coast.png` to `phone-5-neon-city.png` |
 
 ## Suggested form answers
 
