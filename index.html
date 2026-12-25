@@ -1100,8 +1100,8 @@ button.small.alt { padding: 6px 7px; }
           },
           peers: function () {
             var me = peer && peer.id, out = [];
-            if (isHost) { out.push({ isMe: true, presence: mine }); list.forEach(function (e) { if (e.id !== hostId) out.push({ isMe: false, updatedAt: heard[e.id].at, presence: e.p || {} }); }); return out; }
-            list.forEach(function (e) { out.push({ isMe: e.id === me, updatedAt: heard[e.id].at, presence: (e.id === me ? mine : e.p) || {} }); });
+            if (isHost) { out.push({ isMe: true, peer: hostId, presence: mine }); list.forEach(function (e) { if (e.id !== hostId) out.push({ isMe: false, peer: e.id, updatedAt: heard[e.id].at, presence: e.p || {} }); }); return out; }
+            list.forEach(function (e) { out.push({ isMe: e.id === me, peer: e.id, updatedAt: heard[e.id].at, presence: (e.id === me ? mine : e.p) || {} }); });
             return out;
           },
           leave: function () { closed = true; try { peer.destroy(); } catch (e) {} return Promise.resolve(); }
