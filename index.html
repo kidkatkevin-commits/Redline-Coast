@@ -119,7 +119,12 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .optrow button { padding: 9px 10px; font-size: 8px; box-shadow: 3px 3px 0 #000; }
 button.small.sel { background: var(--cyan); color: #06202a; border: 3px solid var(--ink); padding: 6px 7px; }
 button.small.alt { padding: 6px 7px; }
-.optinfo { font-size: 8px; line-height: 1.8; color: var(--ink); opacity: 0.85; min-height: 2.8em; }
+.optinfo { font-size: 8px; line-height: 1.8; color: var(--ink); opacity: 0.85; }
+/* min-height reserves room for the longest description, so the buttons below stay put when the track changes */
+.trackinfo { font-size: clamp(9px, 1.7vw, 10px); line-height: 1.7; min-height: 3.4em; color: var(--ink); text-wrap: balance; }
+.trackinfo b { font-weight: 400; color: var(--cyan); }
+@media (max-width: 480px) { .trackinfo { min-height: 5.1em; } }
+@media (max-width: 350px) { .trackinfo { min-height: 6.8em; } }
 @media (max-height: 700px) { .card p.desc, .keys.desk { display: none; } }
 #nm { position: absolute; left: 0; right: 0; top: 46%; text-align: center; pointer-events: none; font-size: clamp(10px, 2.6vw, 20px); line-height: 1.5; color: var(--cyan); text-shadow: 3px 3px 0 #000, 0 0 14px rgba(61, 225, 255, 0.6); opacity: 0; padding: 0 16px; }
 #nm.show { animation: pop 0.9s steps(10) forwards; }
@@ -690,12 +695,16 @@ button.small.alt { padding: 6px 7px; }
       el.appendChild(l); el.appendChild(row);
     }
     group("TRACK", TRACKS, cfg.tk, function (i) { setCfg(i, cfg.tf, cfg.sd); });
-    group("TRAFFIC", TRAFFIC_LEVELS, cfg.tf, function (i) { setCfg(cfg.tk, i, cfg.sd); });
-    if (lobby) group("PLAYER CARS", [{ name: "GHOST" }, { name: "SOLID" }], cfg.sd, function (i) { setCfg(cfg.tk, cfg.tf, i); });
-    var info = document.createElement("div"); info.className = "optinfo";
-    info.textContent = TRACKS[cfg.tk].tag +
-      (lobby ? (cfg.sd ? " · SOLID: you can crash into friends." : " · GHOST: you pass through friends.") : "");
+    var info = document.createElement("div"); info.className = "trackinfo";
+    var tag = document.createElement("b"); tag.textContent = TRACKS[cfg.tk].tag;
+    info.appendChild(tag); info.appendChild(document.createTextNode(" · " + TRACKS[cfg.tk].info));
     el.appendChild(info);
+    group("TRAFFIC", TRAFFIC_LEVELS, cfg.tf, function (i) { setCfg(cfg.tk, i, cfg.sd); });
+    if (!lobby) return;
+    group("PLAYER CARS", [{ name: "GHOST" }, { name: "SOLID" }], cfg.sd, function (i) { setCfg(cfg.tk, cfg.tf, i); });
+    var rule = document.createElement("div"); rule.className = "optinfo";
+    rule.textContent = cfg.sd ? "SOLID: you can crash into friends." : "GHOST: you pass through friends.";
+    el.appendChild(rule);
   }
   /* ---------- beach water and cave geometry ---------- */
   function waterMode(i) { var m = i % 560; return m < 200 ? -1 : m < 260 ? 2 : m < 460 ? 1 : 2; } // -1 sea on left, 1 on right, 2 both (causeway)
