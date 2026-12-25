@@ -92,9 +92,9 @@ async function raceWithFriend(t, role, mode, friend) {
   await page.click("#go");
   await page.clock.runFor(COUNTDOWN_MS + 2000);
   assert.deepEqual(errors, []);
-  const player = await page.evaluate(() => window.friend.player);
+  const { player, lane } = await page.evaluate(() => window.friend);
   assert.equal(player.st, "racing", "the player should be racing");
-  return { page, player };
+  return { page, errors, player, lane };
 }
 
 // The friend's car is bright green, a color nothing else on the first track uses.
@@ -119,13 +119,13 @@ for (const role of ["host", "guest"]) {
   });
 
   test(`lobby as ${role}, ghost mode: a friend in the same spot does not collide`, async (t) => {
-    const { player } = await raceWithFriend(t, role, "GHOST", { gap: 0, x: 0.1, v: 600 });
-    assert.equal(player.x, 0, "the player's car should not be pushed");
+    const { player, lane } = await raceWithFriend(t, role, "GHOST", { gap: 0, x: 0.1, v: 600 });
+    assert.equal(player.x, lane, "the player's car should not be pushed");
   });
 
   test(`lobby as ${role}, solid mode: a friend in the same spot collides`, async (t) => {
-    const { player } = await raceWithFriend(t, role, "SOLID", { gap: 0, x: 0.1, v: 600 });
-    assert.ok(player.x < 0, `the player's car should be pushed left, away from the friend (x is ${player.x})`);
+    const { player, lane } = await raceWithFriend(t, role, "SOLID", { gap: 0, x: 0.1, v: 600 });
+    assert.ok(player.x < lane, `the player's car should be pushed left, away from the friend (x is ${player.x})`);
   });
 
   for (const [where, friend] of [
@@ -134,11 +134,70 @@ for (const role of ["host", "guest"]) {
     ["alongside in another lane", { gap: 0, x: 0.8, v: 600 }]
   ]) {
     test(`lobby as ${role}, solid mode: a friend ${where} does not collide`, async (t) => {
-      const { player } = await raceWithFriend(t, role, "SOLID", friend);
-      assert.equal(player.x, 0, "the player's car should not be pushed");
+      const { player, lane } = await raceWithFriend(t, role, "SOLID", friend);
+      assert.equal(player.x, lane, "the player's car should not be pushed");
     });
   }
 }
+
+const rows = (page, sel) => page.locator(sel).allTextContents();
+
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: when a friend presses Start, the player starts too`, async (t) => {
+    const { page, errors } = await joinFriend(t, role);
+    await page.evaluate(() => {
+      const more = window.friend.more = { st: "ready", go: 12345, ga: Date.now() + 3000, tk: 2, tf: 0, sd: 0, df: 1, wx: 1, ly: 1, ls: 7, ts: Date.now(), j: 1 };
+      setTimeout(() => { delete more.st; }, 3000);
+    });
+    await page.clock.runFor(2800);
+    let me = await page.evaluate(() => window.friend.player);
+    assert.deepEqual([me.st, me.go, me.rk], ["ready", 12345, 2], "same race and track, still counting down");
+    await page.clock.runFor(500);
+    me = await page.evaluate(() => window.friend.player);
+    assert.equal(me.st, "racing", "the light should be green");
+    assert.deepEqual(errors, []);
+  });
+
+  test(`lobby as ${role}: the score list puts the highest score first and shows laps`, async (t) => {
+    const { page } = await raceWithFriend(t, role, "GHOST", { gap: 1500, x: 0.5, v: 0, more: { s: 900, lp: 1.2 } });
+    let list = await rows(page, "#board .brow");
+    assert.match(list[0], /FRIEND.*L2.*900/);
+    await page.evaluate(() => { window.friend.more = { s: 0, lp: 0 }; });
+    await page.keyboard.down("ArrowUp");
+    await page.clock.runFor(3000);
+    list = await rows(page, "#board .brow");
+    assert.doesNotMatch(list[0], /FRIEND/);
+    assert.match(list[1], /FRIEND/);
+  });
+
+  test(`lobby as ${role}: results wait for the last racer, then show laps and scores`, async (t) => {
+    const { page, errors } = await raceWithFriend(t, role, "GHOST", { gap: 1500, x: 0.5, v: 0 });
+    // The player stays parked, so their clock runs out after 40 seconds.
+    await page.evaluate(() => { const go = window.friend.player.go; window.friend.more = { go, st: "racing", s: 4321, lp: 2.3, rk: 0, z: 9000, x: 0, v: 0 }; setInterval(() => { window.friend.more.at = Date.now(); }, 100); });
+    await page.clock.runFor(42000);
+    assert.match(await page.textContent("#resnote"), /WAITING/);
+    assert.ok(await page.isDisabled("#go"), "the next race waits for the friend");
+    await page.evaluate(() => { window.friend.more.st = "done"; });
+    await page.clock.runFor(1000);
+    assert.equal(await page.textContent("#resnote"), "FRIEND WINS!");
+    assert.match((await rows(page, "#res .lrow"))[0], /1\. FRIEND.*2\.3 LAPS.*4321/);
+    await page.clock.runFor(5000);
+    assert.ok(await page.isEnabled("#go"));
+    assert.deepEqual(errors, []);
+  });
+}
+
+test("solo results show laps and total score", async (t) => {
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0 });
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS + 42000);
+  const list = await rows(page, "#res .lrow");
+  assert.equal(list.length, 1);
+  assert.match(list[0], /0\.0 LAPS0$/);
+  assert.ok(await page.isEnabled("#go"));
+  assert.deepEqual(errors, []);
+});
 
 /* ---------- rules, reports and blocks ---------- */
 test("the lobby rules are shown until they are accepted", async (t) => {
@@ -181,9 +240,9 @@ const savedXp = (page) => page.evaluate(() => Number(localStorage.getItem("redli
 // Drives until the clock runs out and returns the final score.
 async function finishRace(page) {
   await page.keyboard.down("ArrowUp");
-  for (let i = 0; i < 40 && !(await page.isVisible("#card .final")); i++) await page.clock.runFor(5000);
+  for (let i = 0; i < 40 && !(await page.isVisible("#res")); i++) await page.clock.runFor(5000);
   await page.keyboard.up("ArrowUp");
-  return Number(await page.textContent("#card .final"));
+  return hudNumber(page, "score");
 }
 
 test("a solo race adds its score to XP once, and the level survives a reload", async (t) => {

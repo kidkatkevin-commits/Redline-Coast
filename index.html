@@ -61,6 +61,20 @@ body { background: var(--bg); color: var(--ink); overflow: hidden; font-family: 
 .xp .up { color: var(--amber); font-size: clamp(11px, 2.4vw, 15px); }
 .xp .bar { box-sizing: border-box; height: 12px; }
 .xp .bar i { background: var(--cyan); }
+/* Keep the results buttons in reach when a full lobby makes the list scroll. */
+.card:has(#res) .btns { position: sticky; bottom: 0; background: #0d0a1f; padding: 6px 0; z-index: 1; }
+/* Phones held sideways: tighten the title and results so they fit without scrolling. */
+@media (max-height: 480px) {
+  .card:has(.xp) { gap: 7px; padding: 10px 16px; }
+  .card:has(.xp) h1 { font-size: 18px; text-shadow: 2px 2px 0 var(--hot); }
+  .card:has(.xp) h1 br { display: none; }
+  .card:has(.xp) p { line-height: 1.5; }
+  .card:has(.xp) .lrow { padding: 3px 10px; }
+  .card:has(.xp) .btns { gap: 8px; }
+  .card:has(.xp) button { padding: 12px 16px; }
+  .card:has(.xp) button.alt { padding: 9px 13px; }
+  .xp { gap: 4px; }
+}
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font-size: clamp(8px, 1.7vw, 10px); line-height: 1.6; text-align: left; color: var(--ink); }
 .keys b { font-weight: 400; color: var(--cyan); }
 .final { font-family: var(--num); font-style: italic; font-weight: 700; font-size: clamp(36px, 9vw, 64px); line-height: 1; color: var(--ink); text-shadow: 3px 3px 0 #000; font-variant-numeric: tabular-nums; }
@@ -121,6 +135,8 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 #board:empty { display: none; }
 .brow { display: flex; gap: 8px; align-items: center; font-size: clamp(7px, 1.4vw, 9px); color: var(--ink); text-shadow: 2px 2px 0 #000; background: rgba(13, 10, 31, 0.55); padding: 3px 6px; }
 .brow.me { color: var(--amber); }
+.brow.first { outline: 1px solid var(--amber); }
+.brow.moved { background: var(--cyan); color: #06202a; text-shadow: none; }
 .brow i { width: 8px; height: 8px; display: inline-block; border: 1px solid var(--ink); }
 .brow b { font-weight: 400; font-variant-numeric: tabular-nums; }
 .opts { display: flex; flex-direction: column; gap: 8px; width: 100%; align-items: center; }
@@ -188,7 +204,7 @@ button.small.alt { padding: 6px 7px; }
     <div class="hud-top">
       <div class="stat"><span class="lbl">TIME</span><span class="val" id="time">40</span></div>
       <div class="stat center"><span class="lbl">SCORE</span><span class="val" id="score">0</span></div>
-      <div class="stat right"><span class="lbl">CHECKPOINTS</span><span class="val" id="cp">0</span><div id="board"></div></div>
+      <div class="stat right"><span class="lbl" id="lap">LAP 1</span><span class="lbl">CHECKPOINTS</span><span class="val" id="cp">0</span><div id="board"></div></div>
     </div>
     <div class="hud-bot">
       <div class="speed"><span class="val" id="kmh">0</span><span class="unit">KM/H</span></div>
@@ -555,6 +571,8 @@ button.small.alt { padding: 6px 7px; }
   var lastPenalty = 0, crashToast = false, shake = 0, flash = 0, cdT = 0, lastCd = 0, overT = 0, demoT = 0, bounce = 0, braking_ = false;
   var bgA = 0, bgB = 0, best = 0, prevP = 0, view = "menu";
   var nmCombo = 0, nmTimer = 0, nmCount = 0;
+  var runD = 0, newBest = false; // runD: distance driven this race, so laps are runD / trackLength
+  var raceId = 0, goAt = 0; // a lobby race: its id, and when the light goes green on the host's clock
   try { best = parseInt(localStorage.getItem("redline-best") || "0", 10) || 0; } catch (e) { best = 0; }
 
   var keys = {}, touch = { l: false, r: false, b: false, n: false };
@@ -564,7 +582,7 @@ button.small.alt { padding: 6px 7px; }
     position = segL * 2; playerX = 0; speed = 0; steerVis = 0;
     score = 0; nextSec = 5000; timeLeft = DIFFS[runDf].start; cps = 0; nitro = 1; boost = 0; shake = 0; flash = 0; overT = 0;
     resetCars();
-    prevP = wrapPos(position + playerZ, trackLength);
+    prevP = runD = wrapPos(position + playerZ, trackLength);
     gateArmed = [true, true];
     nmCombo = 0; nmTimer = 0; nmCount = 0; xpMates = 0;
   }
@@ -610,8 +628,30 @@ button.small.alt { padding: 6px 7px; }
       var f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 320;
       engG = ac.createGain(); engG.gain.value = 0;
       eng.connect(f); f.connect(engG); engG.connect(ac.destination); eng.start();
-      setupMusic(); startMusic(loadedTrack);
+      setupMusic(); startMusic(loadedTrack); loadVoice();
     } catch (e) { ac = null; }
+  }
+  // Radio voice for the countdown, as MP3: "three", "two", "one", "green". Made with CMU Flite (voice cmu_us_rms) and a radio
+  // filter, and stored here so that it works offline.
+  var VOICE = [
+    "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"
+  ];
+  var voiceBufs = [];
+  function loadVoice() {
+    VOICE.forEach(function (b64, i) {
+      var raw = atob(b64), bytes = new Uint8Array(raw.length);
+      for (var k = 0; k < raw.length; k++) bytes[k] = raw.charCodeAt(k);
+      ac.decodeAudioData(bytes.buffer, function (buf) { voiceBufs[i] = buf; }, function () {});
+    });
+  }
+  function radio(i) {
+    if (!ac || muted || !voiceBufs[i]) return;
+    var src = ac.createBufferSource(), g = ac.createGain();
+    src.buffer = voiceBufs[i]; g.gain.value = 0.9;
+    src.connect(g); g.connect(ac.destination); src.start();
   }
   function blip(freq, dur, type, vol) {
     if (!ac || muted) return;
@@ -748,6 +788,7 @@ button.small.alt { padding: 6px 7px; }
     if (hudCache.low !== low) { hudCache.low = low; te.classList.toggle("low", low); }
     setText("score", String(Math.floor(score)));
     setText("cp", String(cps));
+    setText("lap", "LAP " + (Math.floor(runD / trackLength) + 1));
     setText("kmh", String(Math.round(speed / maxSpeed * 300)));
     $("nbar").style.transform = "scaleX(" + nitro.toFixed(3) + ")";
     if (hudCache.nact !== nitroOn) { hudCache.nact = nitroOn; $("nbox").classList.toggle("active", nitroOn); }
@@ -761,7 +802,7 @@ button.small.alt { padding: 6px 7px; }
     if (lobby) setStatus("menu");
     refreshWorld();
     card.innerHTML =
-      '<h1>REDLINE<br>COAST</h1>' + xpHtml() +
+      '<h1>REDLINE <br>COAST</h1>' + xpHtml() +
       '<div class="keys desk"><b>&larr; &rarr; / A D</b><span>Steer</span><b>&uarr; / W</b><span>Throttle</span><b>&darr; / S</b><span>Brake</span><b>SPACE / SHIFT</b><span>Nitro boost</span><b>CONTROLLER</b><span>Stick steer, RT gas, LT brake, A nitro</span></div>' +
       '<div class="btns"><button id="go" type="button">Start engine</button>' +
       '<button id="lobbybtn" class="alt" type="button">' + (lobby ? "Lobby: " + lobbyCode.toUpperCase() : "Join a lobby") + '</button>' +
@@ -773,22 +814,17 @@ button.small.alt { padding: 6px 7px; }
     $("garbtn").addEventListener("click", showGarage);
   }
   function showOver() {
-    best = readBest();
-    var isBest = Math.floor(score) > best;
-    if (isBest) { best = Math.floor(score); try { localStorage.setItem(runKey(), String(best)); } catch (e) {} }
     card.innerHTML =
-      '<h1>TIME UP</h1>' +
-      '<p>FINAL SCORE</p><div class="final">' + Math.floor(score) + '</div>' +
-      '<p>' + (isBest ? "NEW HIGH SCORE!" : "BEST " + best) + ' &nbsp;|&nbsp; ' + cps + ' CHECKPOINT' + (cps === 1 ? "" : "S") + ' &nbsp;|&nbsp; ' + nmCount + ' NEAR MISS' + (nmCount === 1 ? "" : "ES") + '</p>' + xpHtml(xpGain) +
+      '<h1>RACE RESULTS</h1><p id="resnote" aria-live="polite"></p><div class="lb" id="res"></div>' +
+      '<p>' + (newBest ? "NEW HIGH SCORE!" : "BEST " + best) + ' &nbsp;|&nbsp; ' + cps + ' CHECKPOINT' + (cps === 1 ? "" : "S") + ' &nbsp;|&nbsp; ' + nmCount + ' NEAR MISS' + (nmCount === 1 ? "" : "ES") + '</p>' + xpHtml(xpGain) +
       '<p>' + TRACKS[runTrack].name + ' | ' + TRAFFIC_LEVELS[runTf].name + ' TRAFFIC | ' + DIFFS[runDf].name + '</p><p>' + runName + '</p>' +
-      (lobby ? '<p>LOBBY ' + lobbyCode.toUpperCase() + '</p><div class="lb" id="lb"></div>' : '') +
       '<div class="btns row"><button id="go" type="button">Race again</button><button id="lvlbtn" class="alt" type="button">Levels</button><button id="menubtn" class="alt" type="button">Menu</button></div>';
     view = "over"; overlay.hidden = false;
     $("go").addEventListener("click", startGame);
     $("lvlbtn").addEventListener("click", showLevels);
     $("menubtn").addEventListener("click", showTitle);
-    $("go").focus();
-    renderBoard($("lb"));
+    $("go").focus({ preventScroll: true }); card.scrollTop = 0;
+    renderResults(); renderGo();
   }
   var levelsFrom = "menu";
   function showLevels() {
@@ -799,21 +835,67 @@ button.small.alt { padding: 6px 7px; }
     renderOpts($("opts"));
     $("go").addEventListener("click", startGame);
     $("lvback").addEventListener("click", levelsBack);
-    $("go").focus({ preventScroll: true });
+    $("go").focus({ preventScroll: true }); renderGo();
     card.scrollTop = 0;
   }
   function levelsBack() { if (levelsFrom === "lobby" && lobby) showLobby(); else showTitle(); }
   function startGame() {
     initAudio();
-    var ns = nextSeed();
-    if (ns !== cfg.ls) { cfg.ls = ns; cfgTs = Date.now(); }
+    if (lobby && (racers().length || resultsFresh())) { renderGo(); return; }
+    beginRace(null);
+  }
+  // In a lobby everyone starts together: whoever presses Start picks the moment, and the others follow (see followStart).
+  // from: what the player who pressed Start sent, or null if that is you.
+  function beginRace(from) {
+    if (from) takeCfg(from);
+    else {
+      var ns = nextSeed();
+      if (ns !== cfg.ls) { cfg.ls = ns; cfgTs = Date.now(); }
+    }
+    results = {}; endedAt = 0;
+    raceId = from ? from.go : 1 + Math.floor(Math.random() * SEED_MAX);
+    goAt = lobby ? (from ? from.ga : clock() + 3990) : 0;
     if (loadedKey !== worldKey()) loadTrack();
     runSeed = cfg.ls; runDf = cfg.df; runLy = cfg.ly; runName = raceName(cfg.tk, cfg.ls); racedKey = cfg.tk + ":" + cfg.ls;
     runTrack = cfg.tk; runTf = cfg.tf; runSd = lobby ? cfg.sd : 0; bumpCd = 0;
     resetGame();
+    if (lobby) takeGridSlot();
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     overlay.hidden = true; overlay.classList.remove("peeked"); $("peek").innerHTML = "&#10005;"; view = "race"; state = "count"; cdT = 3.99; lastCd = 4;
     msgEl.className = "count";
     setStatus("ready");
+  }
+  // Line up three to a row, in an order every player works out the same way, so nobody starts inside another car.
+  function takeGridSlot() {
+    var ps = lobby.peers(), ids = ps.map(function (p) { return String(p.peer); }).sort(), me = 0;
+    ps.forEach(function (p) { if (p.isMe) me = ids.indexOf(String(p.peer)); });
+    playerX = ids.length < 2 ? 0 : ids.length === 2 ? me * 0.8 - 0.4 : (me % 3 - 1) * 0.6;
+    position = segL * (6 - 2 * Math.min(2, Math.floor(me / 3)));
+    prevP = runD = wrapPos(position + playerZ, trackLength);
+  }
+  // Friends who are still in a race, or counting down to one. The next race waits for them.
+  function racers() {
+    return others().filter(function (p) {
+      var pr = p.presence || {};
+      return (pr.st === "racing" || (pr.st === "ready" && validSeed(pr.go))) && !(Date.now() - p.updatedAt > STALE_MS);
+    });
+  }
+  function followStart() {
+    if (!lobby || (state === "race") || (state !== "count" && ["menu", "levels", "lobby", "over", "race"].indexOf(view) < 0)) return;
+    var ps = racers();
+    for (var i = 0; i < ps.length; i++) {
+      var pr = ps[i].presence, left = pr.ga - clock();
+      if (pr.st !== "ready" || !(left > -1000 && left < 6000) || !validCfg(pr.tk, pr.tf)) continue;
+      // two players pressed Start at once: both settle on the lower id
+      if (state === "count" ? pr.go < raceId : pr.go !== raceId) { beginRace(pr); return; }
+    }
+  }
+  function renderGo() {
+    var b = $("go"); if (!b || ["levels", "lobby", "over"].indexOf(view) < 0) return;
+    if (!b.hasAttribute("data-label")) b.setAttribute("data-label", b.textContent);
+    var w = racers(), t = !w.length ? b.getAttribute("data-label") : (w.length === 1 ? playerName(w[0]) + " is" : w.length + " friends are") + " still racing";
+    if (b.textContent !== t) b.textContent = t;
+    b.disabled = w.length > 0 || resultsFresh();
   }
 
   /* ---------- track and traffic selection ---------- */
@@ -881,15 +963,19 @@ button.small.alt { padding: 6px 7px; }
       if (ts > win.ts || (ts === win.ts && j < win.j)) win = { ts: ts, j: j, pr: pr };
     }
     if (!win.pr) return;
-    var q = win.pr, next = {
+    var tf = cfg.tf;
+    if (takeCfg(win.pr)) applyCfg(tf);
+  }
+  // Use the settings another player sent. Returns whether anything changed.
+  function takeCfg(q) {
+    var next = {
       tk: q.tk, tf: q.tf, sd: q.sd === 1 ? 1 : 0, df: pickOpt(q.df, 3, cfg.df), wx: pickOpt(q.wx, 4, cfg.wx), ly: pickOpt(q.ly, 2, cfg.ly),
       ls: validSeed(q.ls) ? q.ls : cfg.ls
     };
-    if (Object.keys(next).every(function (k) { return next[k] === cfg[k]; })) return;
-    var tf = cfg.tf;
+    if (Object.keys(next).every(function (k) { return next[k] === cfg[k]; })) return false;
     Object.keys(next).forEach(function (k) { cfg[k] = next[k]; });
-    cfgTs = win.ts;
-    applyCfg(tf);
+    cfgTs = +q.ts || 0;
+    return true;
   }
   // A small still of a level for its tile, in the weather that is picked.
   function drawTile(c, i) {
@@ -1187,19 +1273,13 @@ button.small.alt { padding: 6px 7px; }
   function peerBumps(dt, pz) {
     bumpCd = Math.max(0, bumpCd - dt);
     if (!lobby || !runSd || state !== "race" || bumpCd > 0) return;
-    var ps = lobby.peers(), now = Date.now(), mine = null, i;
-    for (i = 0; i < ps.length; i++) if (ps[i].isMe) { mine = ps[i]; break; }
-    for (i = 0; i < ps.length; i++) {
-      var p = ps[i]; if (p.isMe || blocked[p.peer]) continue;
-      var pr = p.presence || {};
-      if (pr.st !== "racing" || pr.rk !== runTrack || !sameRoad(pr) || pr.rs !== 1) continue;
-      var z = +pr.z, x = +pr.x, v = +pr.v;
-      if (!isFinite(z) || !isFinite(x) || !isFinite(v)) continue;
-      x = clamp(x, -3, 3);
-      var est = z + clamp(v, 0, maxSpeed * 1.4) * Math.min(1.5, (now - p.updatedAt) / 1000);
-      var rel = wrapPos(est - pz + trackLength / 2, trackLength) - trackLength / 2;
+    var mine = lobby.peers().filter(function (p) { return p.isMe; })[0];
+    for (var id in friends) {
+      var f = friends[id], x = f.x, v = f.v;
+      if (f.pr.rs !== 1) continue;
+      var rel = wrapPos(f.z - pz + trackLength / 2, trackLength) - trackLength / 2;
       if (Math.abs(rel) > segL * 0.55 || !overlap(playerX, CAR_W, x, CAR_W, 0.85)) continue;
-      var dir = playerX > x ? 1 : playerX < x ? -1 : ((mine && mine.peer < p.peer) ? -1 : 1);
+      var dir = playerX > x ? 1 : playerX < x ? -1 : ((mine && mine.peer < f.peer) ? -1 : 1);
       playerX += dir * 0.14;
       if (speed > v + maxSpeed * 0.1) { speed = v + (speed - v) * 0.35; crash(0.6); }
       else { shake = Math.max(shake, 0.3); blip(80, 0.12, "sawtooth", 0.08); }
@@ -1347,13 +1427,14 @@ button.small.alt { padding: 6px 7px; }
       return new Promise(function (resolve, reject) {
         if (!p2pAvailable()) { reject(new Error("nopeer")); return; }
         var settled = false, peer, hostConn = null, conns = {}, roster = {}, mine = {}, list = [], heard = {}, cbs = [], closers = [], closed = false, isHost = false;
+        var sentAt = 0, sendT = 0, times = [], offset = 0;
         function fail(m) { if (settled) return; settled = true; clearTimeout(timer); try { peer.destroy(); } catch (e) {} reject(new Error(m)); }
         var timer = setTimeout(function () { fail("timeout"); }, 12000);
-        // Note when each player's position last changed. The list is resent whenever anyone sends anything, so its arrival alone says nothing.
+        // Note when each player's position was last sent. The list is resent whenever anyone sends anything, so its arrival alone says nothing.
         function stamp() {
           var now = Date.now();
           list.forEach(function (e) {
-            var p = e.p || {}, k = p.z + "," + p.x + "," + p.v;
+            var p = e.p || {}, k = [p.z, p.x, p.v, p.at, p.st].join();
             if (!heard[e.id] || heard[e.id].k !== k) heard[e.id] = { k: k, at: now };
           });
         }
@@ -1365,12 +1446,29 @@ button.small.alt { padding: 6px 7px; }
         }
         function broadcast() {
           list = snapshot();
-          var msg = { t: "r", l: list };
-          Object.keys(conns).forEach(function (id) { try { conns[id].send(msg); } catch (e) {} });
+          var wait = sentAt + 40 - Date.now(); // with a full lobby, passing on every update by itself would flood slow connections
+          if (wait <= 0 || wait > 40) sendList(); else if (!sendT) sendT = setTimeout(sendList, wait);
           notify();
+        }
+        function sendList() {
+          clearTimeout(sendT); sendT = 0; sentAt = Date.now();
+          var msg = { t: "r", l: snapshot() };
+          Object.keys(conns).forEach(function (id) { try { conns[id].send(msg); } catch (e) {} });
+        }
+        // Guests ask the host for the time, so that a countdown ends at the same moment for everyone. The quickest answer is the most accurate.
+        function askTime() {
+          if (closed) return;
+          if (hostConn.open) { try { hostConn.send({ t: "c", c: Date.now() }); } catch (e) {} }
+          setTimeout(askTime, times.length < 5 ? 200 : 3000);
+        }
+        function gotTime(m) {
+          var now = Date.now(); if (!isFinite(m.c) || !isFinite(m.h)) return;
+          times.push({ trip: now - m.c, off: m.h - (m.c + now) / 2 }); if (times.length > 10) times.shift();
+          offset = times.reduce(function (a, b) { return b.trip < a.trip ? b : a; }).off;
         }
         var room = {
           hostId: hostId,
+          now: function () { return Date.now() + offset; }, // the host's clock
           kick: function (id) { if (conns[id]) conns[id].close(); },
           presence: function (patch) {
             Object.keys(patch || {}).forEach(function (k) { mine[k] = patch[k]; });
@@ -1399,6 +1497,7 @@ button.small.alt { padding: 6px 7px; }
                 if (Object.keys(conns).length >= 7) { c.on("open", function () { try { c.close(); } catch (e) {} }); return; }
                 c.on("open", function () { conns[c.peer] = c; roster[c.peer] = roster[c.peer] || {}; broadcast(); });
                 c.on("data", function (m) {
+                  if (m && m.t === "c") { try { c.send({ t: "c", c: m.c, h: Date.now() }); } catch (e) {} return; }
                   if (!m || m.t !== "p" || !m.d || typeof m.d !== "object") return;
                   var r = roster[c.peer] || (roster[c.peer] = {});
                   Object.keys(m.d).forEach(function (k) { if (k.length < 8) r[k] = m.d[k]; });
@@ -1420,8 +1519,8 @@ button.small.alt { padding: 6px 7px; }
             peer = new window.Peer();
             peer.on("open", function () {
               hostConn = peer.connect(hostId, { reliable: true });
-              hostConn.on("open", function () { done(); });
-              hostConn.on("data", function (m) { if (m && m.t === "r" && Array.isArray(m.l)) { list = m.l; notify(); } });
+              hostConn.on("open", function () { askTime(); done(); });
+              hostConn.on("data", function (m) { if (m && m.t === "c") gotTime(m); else if (m && m.t === "r" && Array.isArray(m.l)) { list = m.l; notify(); } });
               hostConn.on("close", function () { if (!closed) { closed = true; closers.slice().forEach(function (f) { try { f(); } catch (e) {} }); } });
             });
             peer.on("error", function (e) {
@@ -1447,18 +1546,23 @@ button.small.alt { padding: 6px 7px; }
   }
   function pushPresence() {
     if (!lobby) return;
-    var p = { n: myName, c: [carRGB.r, carRGB.g, carRGB.b], bd: carBody, sp: carSpoil, st: statusName, b: lobbyBest, s: Math.floor(score), tk: cfg.tk, tf: cfg.tf, sd: cfg.sd, df: cfg.df, wx: cfg.wx, ly: cfg.ly, ls: cfg.ls, ts: cfgTs, j: joinedAt, rk: runTrack, rl: runSeed, rly: runLy, rs: runSd };
+    var p = { n: myName, c: [carRGB.r, carRGB.g, carRGB.b], bd: carBody, sp: carSpoil, st: statusName, b: lobbyBest, s: Math.floor(score), tk: cfg.tk, tf: cfg.tf, sd: cfg.sd, df: cfg.df, wx: cfg.wx, ly: cfg.ly, ls: cfg.ls, ts: cfgTs, j: joinedAt, rk: runTrack, rl: runSeed, rly: runLy, rs: runSd, go: raceId, ga: goAt, lp: lapsDone() };
     if (statusName !== "racing") { p.z = null; p.x = null; p.v = null; }
     lobby.presence(p).catch(function () {});
   }
   function setStatus(st) { statusName = st; pushPresence(); }
+  function clock() { return lobby && lobby.now ? lobby.now() : Date.now(); }
+  function lapsDone() { return Math.round(runD / trackLength * 1e4) / 1e4; }
+  function lapText(n) { return n.toFixed(1) + (n.toFixed(1) === "1.0" ? " LAP" : " LAPS"); }
   function livePush(dt) {
     if (!lobby || state !== "race") return;
     lastPush += dt; if (lastPush < 0.1) return; lastPush = 0;
-    lobby.presence({ z: Math.round(wrapPos(position + playerZ, trackLength)), x: Math.round(playerX * 100) / 100, v: Math.round(speed), s: Math.floor(score), cp: cps, st: "racing", b: lobbyBest }).catch(function () {});
+    lobby.presence({ z: Math.round(wrapPos(position + playerZ, trackLength)), x: Math.round(playerX * 100) / 100, v: Math.round(speed), s: Math.floor(score), cp: cps, st: "racing", b: lobbyBest, lp: lapsDone(), at: clock() }).catch(function () {});
   }
   function finishRun() {
     var f = Math.floor(score);
+    best = readBest(); newBest = f > best;
+    if (newBest) { best = f; try { localStorage.setItem(runKey(), String(best)); } catch (e) {} }
     if (f > lobbyBest) lobbyBest = f;
     awardXp();
     setStatus("done");
@@ -1467,7 +1571,11 @@ button.small.alt { padding: 6px 7px; }
     return roomApi.join("rc-" + code, !!create).then(function (r) {
       if (lobby) leaveLobby();
       lobby = r; lobbyCode = code; lobbyBest = 0; statusName = "menu"; cfgTs = 0; joinedAt = Date.now();
-      unPeers = r.onPeers(function () { adoptCfg(); renderNext(); renderBoard($("lb")); }, function () { leaveLobby(); if (view === "lobby") showLobby(); else renderOpts($("opts")); });
+      unPeers = r.onPeers(function () { adoptCfg(); followStart(); renderNext(); renderBoard($("lb")); renderGo(); }, function () {
+        leaveLobby(); toast("LOBBY CLOSED");
+        if (view === "lobby") { showLobby(); if ($("lmsg")) $("lmsg").textContent = "The lobby closed. The host left or the connection dropped."; } else renderOpts($("opts"));
+        renderGo();
+      });
       pushPresence();
     });
   }
@@ -1476,8 +1584,9 @@ button.small.alt { padding: 6px 7px; }
     unPeers = null;
     var l = lobby; lobby = null; lobbyCode = ""; lobbyBest = 0;
     if (l) { try { l.leave().catch(function () {}); } catch (e) {} }
-    $("board").textContent = "";
+    $("board").textContent = ""; friends = {};
   }
+  window.addEventListener("pagehide", function () { leaveLobby(); }); // tell the others straight away
   // Everyone else in the lobby, minus the players you blocked.
   function others() { return lobby ? lobby.peers().filter(function (p) { return !p.isMe && !blocked[p.peer]; }) : []; }
   function playerName(p) { var n = (p.presence || {}).n; return cleanName(typeof n === "string" ? n : "") || "PLAYER"; }
@@ -1488,13 +1597,13 @@ button.small.alt { padding: 6px 7px; }
     if (lobby.hostId === id) leaveLobby();
   }
   function collectRows() {
-    var rows = [{ name: myName, col: [carRGB.r, carRGB.g, carRGB.b], s: Math.floor(score), b: lobbyBest, st: statusName, me: true }];
+    var rows = [{ name: myName, col: [carRGB.r, carRGB.g, carRGB.b], s: Math.floor(score), b: lobbyBest, st: statusName, lp: runD / trackLength, id: "me", go: raceId, me: true }];
     if (!lobby) return rows;
     var ps = others();
     for (var i = 0; i < ps.length; i++) {
       var p = ps[i];
       var pr = p.presence || {}, c = Array.isArray(pr.c) ? pr.c : [];
-      rows.push({ name: playerName(p), col: [cl(c[0]), cl(c[1]), cl(c[2])], s: num(pr.s), b: num(pr.b), st: typeof pr.st === "string" ? pr.st : "menu", me: false });
+      rows.push({ name: playerName(p), col: [cl(c[0]), cl(c[1]), cl(c[2])], s: num(pr.s), b: num(pr.b), st: typeof pr.st === "string" ? pr.st : "menu", lp: clamp(+pr.lp || 0, 0, 999), id: p.peer, go: pr.go, me: false });
     }
     return rows;
   }
@@ -1507,7 +1616,7 @@ button.small.alt { padding: 6px 7px; }
       var chip = document.createElement("span"); chip.className = "chip"; chip.style.background = "rgb(" + r.col.join(",") + ")";
       var nm = document.createElement("span"); nm.className = "nm"; nm.textContent = (i + 1) + ". " + r.name + (r.me ? " (YOU)" : "");
       var sc = document.createElement("span"); sc.className = "sc"; sc.textContent = String(r.b);
-      var st = document.createElement("span"); st.className = "stt"; st.textContent = STATUS[r.st] || "";
+      var st = document.createElement("span"); st.className = "stt"; st.textContent = r.st === "racing" ? "LAP " + (Math.floor(r.lp) + 1) : r.st === "done" ? lapText(r.lp) : STATUS[r.st] || "";
       row.appendChild(chip); row.appendChild(nm); row.appendChild(sc); row.appendChild(st);
       el.appendChild(row);
     });
@@ -1516,41 +1625,108 @@ button.small.alt { padding: 6px 7px; }
       el.appendChild(h);
     }
   }
+  /* ---------- results ---------- */
+  // The latest row of everyone in this race, kept even if they leave. The race ends once nobody is driving.
+  var results = {}, endedAt = 0;
+  function noteResults() {
+    if (!raceId || (state !== "race" && state !== "over")) return;
+    var here = {};
+    collectRows().forEach(function (r) { if (r.me || r.go === raceId) { here[r.id] = true; results[r.id] = r; } });
+    Object.keys(results).forEach(function (id) { if (blocked[id]) delete results[id]; else if (!here[id]) results[id].st = "left"; });
+    if (state === "over" && !endedAt && !racers().length) endedAt = performance.now();
+  }
+  // Give everyone a moment to read the results before a friend can start the next race.
+  function resultsFresh() { return !!lobby && state === "over" && endedAt > 0 && performance.now() - endedAt < 4000; }
+  function renderResults() {
+    var el = $("res"); if (!el) return;
+    noteResults();
+    var rows = Object.keys(results).map(function (id) { return results[id]; }).sort(function (a, b) { return b.s - a.s; }), note = "TIME UP";
+    if (!endedAt) note = "TIME UP! WAITING FOR THE OTHERS TO FINISH";
+    else if (rows.length > 1) note = rows[0].s === rows[1].s ? "IT IS A TIE!" : rows[0].me ? "YOU WIN!" : rows[0].name + " WINS!";
+    if ($("resnote").textContent !== note) $("resnote").textContent = note;
+    el.textContent = "";
+    rows.forEach(function (r, i) {
+      var row = document.createElement("div"); row.className = "lrow" + (r.me ? " me" : "");
+      function cell(cls, text) { var c = document.createElement("span"); c.className = cls; c.textContent = text; row.appendChild(c); return c; }
+      cell("chip", "").style.background = "rgb(" + r.col.join(",") + ")";
+      cell("nm", (i + 1) + ". " + r.name + (r.me && rows.length > 1 ? " (YOU)" : "") + (r.st === "racing" ? " - RACING" : r.st === "left" ? " - LEFT" : ""));
+      cell("stt", lapText(r.lp)); cell("sc", String(r.s));
+      el.appendChild(row);
+    });
+  }
+
+  // Notice who moved up since the last look, so the list can flash them.
+  var order = [], movedAt = {}, ledAt = 0, leading = false;
+  function noteOrder(rows) {
+    var now = performance.now(), ids = rows.map(function (r) { return r.id; });
+    if (state !== "race") { order = state === "count" ? [] : ids; return; }
+    ids.forEach(function (id, i) { if (order.indexOf(id) > i) movedAt[id] = now; });
+    if (rows[0].me && rows.length > 1 && order.length && rows[0].s >= rows[1].s + 50) {
+      if (!leading && now - ledAt > 5000) { ledAt = now; toast("YOU TAKE THE LEAD"); }
+      leading = true;
+    } else if (!rows[0].me) leading = false;
+    order = ids;
+  }
   function updateBoard(dt) {
     boardT += dt; if (boardT < 0.25) return; boardT = 0;
+    noteResults(); renderResults();
+    if (lobby) renderGo();
     var el = $("board");
     if (!lobby || (state !== "race" && state !== "count" && state !== "over")) { if (el.firstChild) el.textContent = ""; return; }
     var rows = collectRows().sort(function (a, b) { return b.s - a.s; });
     var top = rows.slice(0, 5);
     if (top.every(function (r) { return !r.me; })) top[4] = rows.filter(function (r) { return r.me; })[0];
     el.textContent = "";
+    noteOrder(rows);
     top.forEach(function (r) {
-      var d = document.createElement("div"); d.className = "brow" + (r.me ? " me" : "");
+      var d = document.createElement("div"); d.className = "brow" + (r.me ? " me" : "") + (r === rows[0] && r.s > 0 ? " first" : "") + (movedAt[r.id] > performance.now() - 1200 ? " moved" : "");
       var sw = document.createElement("i"); sw.style.background = "rgb(" + r.col.join(",") + ")";
       var n = document.createElement("span"); n.textContent = (rows.indexOf(r) + 1) + " " + r.name;
-      var s = document.createElement("b"); s.textContent = String(r.s);
+      var s = document.createElement("b"); s.textContent = "L" + (Math.floor(r.lp) + 1) + "  " + r.s;
       d.appendChild(sw); d.appendChild(n); d.appendChild(s); el.appendChild(d);
     });
   }
   // Positions only line up on the same road: the set track, or random layouts from the same seed.
   function sameRoad(pr) { return pr.rly === runLy && (runLy === 1 || pr.rl === runSeed); }
+  // Where each friend is right now, worked out once per frame for both drawing and bumping.
+  // Updates arrive about ten times a second and never evenly, so a car moves on at its last known speed
+  // and is eased toward each new position.
+  var STALE_MS = 5000, friends = {};
+  function trackFriends(dt) {
+    if (!lobby || state === "title") { friends = {}; return; }
+    var next = {}, now = Date.now();
+    others().forEach(function (p) {
+      var pr = p.presence || {}, z = +pr.z, x = +pr.x, v = +pr.v;
+      if (pr.st !== "racing" || pr.rk !== runTrack || !sameRoad(pr) || now - p.updatedAt > STALE_MS) return;
+      if (!isFinite(z) || !isFinite(x) || !isFinite(v)) return;
+      x = clamp(x, -3, 3); v = clamp(v, 0, maxSpeed * 1.4);
+      var age = clamp((typeof pr.at === "number" ? clock() - pr.at : now - p.updatedAt) / 1000, 0, 1.5);
+      var est = wrapPos(z + v * age, trackLength), f = friends[p.peer];
+      if (!f) f = { z: est, x: x, up: 0, down: 0 };
+      else {
+        f.z += v * dt;
+        var off = wrapPos(est - f.z + trackLength / 2, trackLength) - trackLength / 2;
+        f.z = wrapPos(Math.abs(off) > segL * 15 ? est : f.z + off * Math.min(1, dt * 5), trackLength);
+        f.x += (x - f.x) * Math.min(1, dt * 12);
+      }
+      f.v = v; f.pr = pr; f.peer = p.peer; f.name = playerName(p); f.lead = 0;
+      if (typeof pr.lp === "number" && state === "race") {
+        f.lead = pr.lp + v * age / trackLength - runD / trackLength; // laps ahead of you
+        if (-f.lead >= f.up + 1) { f.up = Math.floor(-f.lead); toast("YOU LAPPED " + f.name); }
+        if (f.lead >= f.down + 1) { f.down = Math.floor(f.lead); toast(f.name + " LAPPED YOU"); }
+      }
+      next[p.peer] = f;
+    });
+    friends = next;
+  }
   function buildGhosts() {
-    var out = {};
-    if (!lobby || state === "title") return out;
-    var pz = wrapPos(position + playerZ, trackLength), ps = others(), now = Date.now();
-    for (var i = 0; i < ps.length; i++) {
-      var p = ps[i];
-      var pr = p.presence || {};
-      if (pr.st !== "racing" || pr.rk !== runTrack || !sameRoad(pr)) continue;
-      var z = +pr.z, x = +pr.x, v = +pr.v;
-      if (!isFinite(z) || !isFinite(x) || !isFinite(v)) continue;
-      var est = wrapPos(z + clamp(v, 0, maxSpeed * 1.4) * Math.min(1.5, (now - p.updatedAt) / 1000), trackLength);
-      var rel = wrapPos(est - pz, trackLength);
-      if (rel > drawDist * segL) continue;
-      var c = Array.isArray(pr.c) ? pr.c : [];
-      var idx = Math.floor(est / segL) % segments.length;
-      (out[idx] = out[idx] || []).push({ pct: (est % segL) / segL, x: clamp(x, -3, 3), solid: runSd === 1 && pr.rs === 1, col: rgbCol(cl(c[0]), cl(c[1]), cl(c[2])), body: clamp(num(pr.bd), 0, BODIES.length - 1), sp: clamp(num(pr.sp), 0, SPOILERS.length - 1), name: cleanName(typeof pr.n === "string" ? pr.n : "") });
-    }
+    var out = {}, pz = wrapPos(position + playerZ, trackLength);
+    Object.keys(friends).forEach(function (id) {
+      var f = friends[id], pr = f.pr;
+      if (wrapPos(f.z - pz, trackLength) > drawDist * segL) return;
+      var c = Array.isArray(pr.c) ? pr.c : [], idx = Math.floor(f.z / segL) % segments.length, laps = Math.round(f.lead);
+      (out[idx] = out[idx] || []).push({ pct: (f.z % segL) / segL, x: f.x, solid: runSd === 1 && pr.rs === 1, col: rgbCol(cl(c[0]), cl(c[1]), cl(c[2])), body: clamp(num(pr.bd), 0, BODIES.length - 1), sp: clamp(num(pr.sp), 0, SPOILERS.length - 1), name: f.name + (laps ? (laps > 0 ? " +" : " ") + laps + " LAP" : "") });
+    });
     return out;
   }
   function refreshAvail() {
@@ -1607,7 +1783,7 @@ button.small.alt { padding: 6px 7px; }
         '<p>The level and its settings are shared by the whole lobby. The latest change wins.</p>' +
         '<div class="btns row"><button id="go" type="button">Start race</button><button id="lleave" class="alt" type="button">Leave</button><button id="lback" class="alt" type="button">Back</button></div>';
       $("lcode").textContent = lobbyCode.toUpperCase();
-      renderBoard($("lb"));
+      renderBoard($("lb")); renderGo();
       renderSum();
       $("lpick").addEventListener("click", showLevels);
       $("lplay").addEventListener("click", showPlayers);
@@ -1620,7 +1796,7 @@ button.small.alt { padding: 6px 7px; }
       });
       return;
     }
-    card.innerHTML = '<h1>LOBBY</h1><p>Race friends for the highest score. Everyone drives the same track and sees each other live.</p>' +
+    card.innerHTML = '<h1>LOBBY</h1><p>Race friends for the highest score. Everyone starts together on the same track and sees each other live.</p>' +
       '<label class="field">YOUR NAME<input type="text" id="pname" maxlength="12" autocomplete="off" spellcheck="false"></label>' +
       '<label class="field">LOBBY CODE<input type="text" id="pcode" maxlength="4" placeholder="4 DIGITS" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false"></label>' +
       '<div class="msgline" id="lmsg"></div>' +
@@ -1656,6 +1832,7 @@ button.small.alt { padding: 6px 7px; }
   }
 
   function update(dt) {
+    trackFriends(dt);
     var playerSeg = findSeg(position + playerZ);
     var sp = speed / maxSpeed;
     var i, c;
@@ -1668,12 +1845,13 @@ button.small.alt { padding: 6px 7px; }
         steerVis = Math.cos(demoT * 0.45) * 0.3;
         bgA += playerSeg.curve * sp * dt * 0.012; bgB += playerSeg.curve * sp * dt * 0.024;
       } else {
-        cdT -= dt; var n = Math.ceil(cdT);
+        if (lobby && goAt) cdT = Math.min(cdT, (goAt - clock()) / 1000); else cdT -= dt;
+        var n = Math.ceil(cdT);
         if (n !== lastCd) {
           lastCd = n;
-          if (n >= 1) { msgEl.textContent = String(n); blip(440, 0.14, "square", 0.07); }
+          if (n >= 1) { msgEl.textContent = String(n); blip(440, 0.14, "square", 0.07); radio(3 - n); }
         }
-        if (cdT <= 0) { state = "race"; blip(880, 0.35, "square", 0.08); toast("GO!"); setStatus("racing"); }
+        if (cdT <= 0) { state = "race"; blip(880, 0.35, "square", 0.08); radio(3); toast("GREEN!"); setStatus("racing"); }
       }
       moveCars(dt, playerSeg, playerX, speed);
       return;
@@ -1758,7 +1936,8 @@ button.small.alt { padding: 6px 7px; }
     // checkpoints
     var curP = wrapPos(position + playerZ, trackLength);
     if (state === "race") {
-      var dP = curP - prevP; if (dP < -trackLength / 2) dP += trackLength;
+      var dP = curP - prevP; if (dP < -trackLength / 2) dP += trackLength; else if (dP > trackLength / 2) dP -= trackLength;
+      runD += dP;
       for (i = 0; i < gates.length; i++) {
         var gz = gates[i] * segL, relG = wrapPos(curP - gz, trackLength);
         if (!gateArmed[i] && relG > trackLength * 0.25 && relG < trackLength * 0.75) gateArmed[i] = true;
