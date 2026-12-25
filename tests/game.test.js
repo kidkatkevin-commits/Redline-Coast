@@ -2,6 +2,7 @@
 // Runs index.html in headless Chromium. Time is simulated, so results do not depend on how fast the machine is.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 
@@ -494,4 +495,26 @@ test("an upright phone gets an unstretched picture, and a thumb can slide betwee
   assert.equal(await on(), "tr");
   await touch("touchEnd");
   assert.equal(await on(), "");
+});
+
+test("every speed bump and pothole in The Hood can be felt", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const html = fs.readFileSync(GAME, "utf8"), end = html.lastIndexOf("})();"); // let the test reach the game's own variables
+  await page.route("**/*", (route) => route.request().url() === URL
+    ? route.fulfill({ contentType: "text/html", body: html.slice(0, end) + "window.inGame = function (code) { return eval(code); };" + html.slice(end) })
+    : route.fulfill({ status: 204 }));
+  await page.goto(URL);
+  const [felt, total] = await page.evaluate(() => window.inGame(`(function () {
+    cfg.tk = TRACKS.findIndex(function (t) { return t.scenery === "hood"; }); cfg.tf = 0; beginRace(null); state = "race";
+    var felt = 0, all = segments.filter(function (s) { return s.bumps; });
+    all.forEach(function (s) {
+      position = (s.index - 3) * segL - playerZ; speed = maxSpeed; hop = 0;
+      for (var i = 0, most = 0; i < 10; i++) { playerX = s.bumps[0].x; update(1 / 60); most = Math.max(most, hop); }
+      if (most > 0) felt++;
+    });
+    return [felt, all.length];
+  })()`));
+  assert.ok(total > 0);
+  assert.equal(felt, total);
 });
