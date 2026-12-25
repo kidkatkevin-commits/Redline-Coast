@@ -10,9 +10,9 @@
 <p>Your driver name, car, settings and best scores are saved on your device. On Android, your phone's own backup may copy them to your Google account if you have backup turned on. Clear the app's storage, uninstall the app or clear the website's data to delete them.</p>
 <h3>When you use a lobby</h3>
 <ul>
-<li>The other players in the lobby receive your driver name, car, scores and position in the race. This is not stored after the lobby ends.</li>
+<li>The other players in the lobby receive your driver name, car, scores, position in the race, and a random ID saved on your device, which keeps a blocked player from rejoining. This is not stored after the lobby ends.</li>
 <li>Lobbies connect players' devices directly to each other over an encrypted link. Others in the lobby can therefore learn your IP address.</li>
-<li>To set up that link, your device contacts the PeerJS connection service and a Google STUN server, which see your IP address. If a direct link is not possible, encrypted game data passes through a PeerJS relay server.</li>
+<li>To set up that link, your device contacts the PeerJS connection service and a Google STUN server, which see your IP address. It may also contact PeerJS relay servers, which can only pass along encrypted data.</li>
 </ul>
 <p>If you never open a lobby in the Android app, the game sends nothing over the internet.</p>
 <h3>On the website</h3>
