@@ -235,7 +235,7 @@ button.small.alt { padding: 6px 7px; }
   var maxSpeed = segL * 60, accel = maxSpeed / 5, braking = -maxSpeed, decel = -maxSpeed / 5;
   var offDecel = -maxSpeed / 2, offLimit = maxSpeed / 4, centrifugal = 0.3;
   var FOG = "#ffb36b";
-  var CAR_W = 0.4; // in road-width units
+  var CAR_W = 0.4; // in road-width units; loadTrack sets roadW, lanes and CAR_W for each track
 
   /* ---------- tracks and traffic ---------- */
   var TRACKS = [
@@ -305,6 +305,51 @@ button.small.alt { padding: 6px 7px; }
       road: ["#2c2c38", "#272732"], rumble: ["#ff9a3a", "#26262f"], rock: ["#1d1d29", "#171722"], ceil: ["#14141d", "#101018"], tree: ["#167650", "#1f9163"],
       props: ["stalactite", "stalactite", "crystal", "crystal", "rock"],
       plan: [[12, 0, 0], [20, 5, 0], [15, -5, -20], [20, 5, 20], [12, 0, 0], [18, -5, 0], [15, 5, -25], [20, -5, 25], [12, 0, 0], [18, 5, 0], [15, -5, 0], [20, 5, -20], [15, -5, 20], [12, 0, 0], [20, 5, 15], [15, -5, -15], [18, 5, 0], [12, 0, 0]]
+    },
+    // The maps below change how you drive. cars: how much traffic, against the other tracks. wall: how far out you can go.
+    {
+      name: "NEON CITY", tag: "HARD", info: "Right-angle corners and heavy traffic. Brake before you turn.", scale: 1.3, cars: 1.5, wall: 1.45, stars: true, moon: true, skyline: [1, 1],
+      sky: ["#07041c", "#1c0b4a", "#5a1670", "#c22f8a"], fog: "#4a1a66", sun: ["#ffe6fb", "#ff9ade"], glow: "255,120,220",
+      mtn: ["#2a1258", "#160a36"], ground: "#120d26", grass: ["#2b2544", "#241f3b"], road: ["#3a3850", "#343248"],
+      rumble: ["#ff3dae", "#3de1ff"], tree: ["#167650", "#1f9163"], rock: ["#3a3558", "#262240"], scenery: "city",
+      plan: [[18, 0, 0], [16, 9, 0], [22, 0, 0], [15, -9, 0], [16, 0, 14], [16, 8.5, 0], [30, 0, -14], [15, -9, 0], [14, 0, 0], [15, 9, 0], [26, 0, 12], [16, -8.5, 0], [20, 0, -12], [14, 9, 0], [24, 0, 0], [16, -9, 0], [18, 0, 0]]
+    },
+    {
+      name: "HARBOR BRIDGE", tag: "MEDIUM", info: "Long, fast and high over the bay. Watch the windsocks: gusts push your car.", scale: 1.02, cars: 0.9, wall: 1.12, wind: 1, plainSun: true, clouds: true, skyline: [1, 0],
+      sky: ["#2f6fb0", "#7fb0d8", "#f3c9a8", "#ffe6c4"], fog: "#f6dcc0", sun: ["#fffdf0", "#ffdf9a"], glow: "255,230,170",
+      mtn: ["#8a9fbe", "#5f86a0"], ground: "#2f7f9e", grass: ["#2f7f9e", "#2f7f9e"], road: ["#62626e", "#5a5a66"],
+      rumble: ["#f4efe4", "#c9c2b4"], tree: ["#167650", "#1f9163"], rock: ["#d9482b", "#a5321d"], scenery: "bridge",
+      plan: [[25, 0, 0], [45, 1.5, 22], [49, 0, 0], [41, -2, -22], [45, 0, 25], [41, 2.4, 0], [53, 0, -25], [37, -2.4, 0], [45, 1.5, 20], [41, 0, -20]]
+    },
+    {
+      name: "JUNGLE STORM", tag: "HARD", info: "Slick road, so you keep sliding. Dodge the mud and read the road by lightning.", scale: 0.88, cars: 0.8, slide: 1.1, slick: 5, mud: true, storm: true, noSun: true, clouds: true, cloudN: 20,
+      weathers: ["SHOWERS", "DOWNPOUR", "THUNDER"], cloudCols: ["#1a2a30", "#263a3e"],
+      sky: ["#060d12", "#0e1e24", "#1b3536", "#2c4d46"], fog: "#0d1f1e", sun: ["#ffffff", "#ffffff"], glow: "255,255,255",
+      mtn: ["#16302c", "#0d211e"], ground: "#0f2a1c", grass: ["#1b4a2a", "#164023"], road: ["#5a4c40", "#514439"],
+      rumble: ["#7a5a34", "#5e4528"], tree: ["#1f6b34", "#2d8a42"], rock: ["#4a5a4c", "#333f36"], scenery: "jungle",
+      plan: [[18, 0, 0], [28, 3.5, 12], [22, -4, 0], [30, 0, -12], [25, 4.5, 15], [20, -4.5, -15], [28, 0, 0], [25, 4, 18], [24, -3, -18], [22, 4.5, 0], [30, 0, 10], [24, -4.5, -10], [25, 3, 0]]
+    },
+    {
+      name: "CANYON RUN", tag: "HARD", info: "A narrow two-lane road between rock walls. You can't see over the crests.", scale: 0.7, cars: 0.55, width: 0.75, lanes: 2, wall: 1.4,
+      sky: ["#2a6fb8", "#6aa8dc", "#f0c896", "#ffdfae"], fog: "#f2c898", sun: ["#fffbe0", "#ffd98a"], glow: "255,225,160", plainSun: true,
+      mtn: ["#c07a52", "#94502f"], ground: "#a85f38", grass: ["#c67d4e", "#ba7346"], road: ["#6a5f5c", "#625754"],
+      rumble: ["#f2dcc0", "#a8502c"], tree: ["#5f7a3a", "#728f46"], cactus: "#5b8a4a", rock: ["#b5613a", "#a45432"], scenery: "canyon",
+      plan: [[14, 0, 0], [14, 0, 26], [15, 4, -26], [22, -4, 0], [14, 0, 30], [14, -4.5, -30], [20, 4.5, 0], [16, 0, 0], [15, 2, 28], [15, -3.5, -28], [22, 4, 0], [14, 0, 30], [16, 3.5, -30], [20, -4.5, 0], [18, 0, 0]]
+    },
+    {
+      name: "SPEEDWAY", tag: "EASY", info: "A short oval, all left turns. Lap your friends, then lap them again.", scale: 0.44, pace: 0.4, cars: 0.25, oval: true, wallR: 1.25, plainSun: true,
+      patterns: ["CLASSIC OVAL", "TRI-OVAL", "PAPERCLIP", "EGG OVAL"],
+      sky: ["#141a4a", "#3f3f8a", "#d9708a", "#ffc08a"], fog: "#e8a890", sun: ["#fff2c8", "#ffb070"], glow: "255,200,140",
+      mtn: ["#5a4a86", "#3a3468"], ground: "#2f8a44", grass: ["#3aa052", "#33944a"], road: ["#565660", "#50505a"],
+      rumble: ["#e8322c", "#ffffff"], tree: ["#2f7a3c", "#3c8f4a"], rock: ["#e4e2dc", "#e8322c"], scenery: "oval",
+      plan: [[12, 0, 0], [50, -3, 0], [37, 0, 0], [50, -3, 0], [26, 0, 0]]
+    },
+    {
+      name: "THE HOOD", tag: "MEDIUM", info: "Block party streets with lowriders. Dodge the speed bumps and potholes.", scale: 0.88, cars: 1.1, wall: 1.5, plainSun: true, clouds: true, skyline: [1, 0],
+      sky: ["#2f7fd0", "#6db4ea", "#ffd9a0", "#ffeccb"], fog: "#ffe6c0", sun: ["#fffbe0", "#ffd766"], glow: "255,235,160",
+      mtn: ["#9fb4cc", "#7fa07a"], ground: "#a39a8c", grass: ["#c4bbab", "#b8af9f"], road: ["#5f5d64", "#58565d"],
+      rumble: ["#ddd6c8", "#cbc3b4"], tree: ["#3c8a3c", "#55a648"], rock: ["#9a8f80", "#7a7064"], scenery: "hood",
+      plan: [[18, 0, 0], [18, 5, 0], [28, 0, 12], [20, -5, 0], [24, 0, -12], [22, 4, 10], [26, 0, 0], [18, -5.5, -10], [30, 0, 0], [20, 5, 0], [22, -4, 14], [28, 0, -14], [18, 5.5, 0], [24, 0, 0], [20, -5, 0]]
     }
   ];
   var TRAFFIC_LEVELS =[{ name: "NONE", n: 0 }, { name: "LIGHT", n: 22 }, { name: "NORMAL", n: 43 }, { name: "HEAVY", n: 70 }, { name: "RUSH", n: 100 }];
@@ -339,7 +384,7 @@ button.small.alt { padding: 6px 7px; }
   };
 
   /* ---------- track ---------- */
-  var segments = [], trackLength = 0, gates = [];
+  var segments = [], trackLength = 0, gates = [], worldSeed = 0; // worldSeed: the race seed this road was built from
   function lastY() { return segments.length ? segments[segments.length - 1].p2.world.y : 0; }
   function addSegment(curve, y) {
     var n = segments.length;
@@ -360,7 +405,20 @@ button.small.alt { padding: 6px 7px; }
   // (nearly) its length, so checkpoint times still fit.
   var PATTERNS = ["FLOWING", "SWITCHBACKS", "LONG BENDS", "ROLLER HILLS"];
   function seedRng(seed, salt) { return mrng(Math.imul(seed + 1, 2654435761) ^ salt); }
+  function patternName(t, seed) { return (t.patterns || PATTERNS)[patternOf(seed)]; }
   function patternOf(seed) { return Math.floor(seedRng(seed, 101)() * PATTERNS.length); }
+  // Ovals only turn left. Every shape is scaled to the same length, so lap bonuses fit them all.
+  var OVALS = [
+    [[14, 0], [60, -3], [44, 0], [60, -3], [32, 0]],
+    [[14, 0], [44, -3], [30, 0], [44, -3], [30, 0], [44, -3], [10, 0]],
+    [[30, 0], [32, -4.6], [82, 0], [32, -4.6], [34, 0]],
+    [[14, 0], [82, -2.3], [40, 0], [42, -4], [32, 0]]
+  ];
+  function ovalPlan(seed) {
+    var rng = seedRng(seed, 211), plan = OVALS[patternOf(seed)].map(function (p) { return [p[0] * (0.85 + rng() * 0.3), p[1] * (0.95 + rng() * 0.1), 0]; });
+    var sum = plan.reduce(function (a, p) { return a + p[0]; }, 0);
+    return plan.map(function (p) { return [Math.round(p[0] * 175 / sum), p[1], 0]; });
+  }
   function makePlan(base, seed, pass) {
     var rng = seedRng(seed, 211 + pass), pat = patternOf(seed), plan = base.slice(1), i, j, t;
     for (i = plan.length - 1; i > 0; i--) { j = Math.floor(rng() * (i + 1)); t = plan[i]; plan[i] = plan[j]; plan[j] = t; }
@@ -383,11 +441,11 @@ button.small.alt { padding: 6px 7px; }
     return [base[0]].concat(plan); // always open on the track's starting straight
   }
   function buildTrack() {
-    segments = [];
+    segments = []; worldSeed = cfg.ls;
     var rand = seedRng(cfg.ly ? 0 : cfg.ls, 307); // scenery is solid, so a lobby has to agree on it too
-    for (var pass = 0; pass < 2; pass++) {
+    for (var pass = 0; pass < (THEME.oval ? 1 : 2); pass++) {
       // each entry is [length, curve, hill]; the set track is the plan as written, then mirrored
-      var plan = cfg.ly ? THEME.plan.map(function (q) { return [q[0], pass ? -q[1] : q[1], q[2]]; }) : makePlan(THEME.plan, cfg.ls, pass);
+      var plan = cfg.ly ? THEME.plan.map(function (q) { return [q[0], pass ? -q[1] : q[1], q[2]]; }) : THEME.oval ? ovalPlan(cfg.ls) : makePlan(THEME.plan, cfg.ls, pass);
       for (var i = 0; i < plan.length; i++) {
         var p = plan[i];
         addRoad(p[0], p[0], p[0], p[1], p[2]);
@@ -395,9 +453,11 @@ button.small.alt { padding: 6px 7px; }
     }
     // bring the road back to ground level so the lap joins cleanly
     var y = lastY();
-    addRoad(40, 40, 40, 0, -y / segL);
+    var home = THEME.oval ? 20 : 40;
+    addRoad(home, home, home, 0, -y / segL);
     // roadside scenery
-    for (var n = 0; n < segments.length; n++) {
+    if (THEME.scenery) SCENERY[THEME.scenery](rand);
+    else for (var n = 0; n < segments.length; n++) {
       var s = segments[n];
       if (n % 3 === 0 && rand() < 0.7) {
         var side = rand() < 0.5 ? -1 : 1;
@@ -422,16 +482,98 @@ button.small.alt { padding: 6px 7px; }
       }
     }
     trackLength = segments.length * segL;
-    gates = [Math.floor(segments.length * 0.5), segments.length - 8];
+    gates = THEME.oval ? [segments.length - 8] : [Math.floor(segments.length * 0.5), segments.length - 8];
   }
+  /* ---------- scenery and hazards of the maps with their own rules ---------- */
+  // Hazards belong to road segments and come from the race seed, so everyone in a lobby meets the same ones in the same place.
+  function addProp(n, t, o, s, v) { segments[n % segments.length].props.push({ t: t, o: o, s: s, cw: 0.45, solid: false, v: v || 0 }); }
+  // Arrow boards on the outside of every bend at least this sharp.
+  function addArrows(sharp, o) {
+    for (var n = 0; n < segments.length; n += 4) {
+      var c = segments[n].curve, ahead = segments[(n + 8) % segments.length].curve;
+      if (Math.abs(c) < sharp && Math.abs(ahead) >= sharp) c = ahead;
+      if (Math.abs(c) >= sharp) addProp(n, "arrow", c > 0 ? -o : o, 0.42, c > 0 ? 1 : -1);
+    }
+  }
+  var SCENERY = {
+    city: function (rand) {
+      for (var n = 0; n < segments.length; n++) {
+        if (n % 5 === 0) for (var side = -1; side <= 1; side += 2) {
+          var s = 1.5 + rand() * 0.9;
+          addProp(n, "tower", side * (1.75 + s / 2 + rand() * 0.3), s, Math.floor(rand() * 8));
+        }
+        if (n % 14 === 7) addProp(n, "lamp", n % 28 === 7 ? 1.4 : -1.4, 0.6);
+      }
+      addArrows(6, 1.4);
+    },
+    hood: function (rand) {
+      var kinds = ["row0", "row1", "row2", "row0", "row1", "row2", "store", "mural", "court"], n, i, side, s, k;
+      for (n = 0; n < segments.length; n++) {
+        if (n % 6 === 0) for (side = -1; side <= 1; side += 2) {
+          k = kinds[Math.floor(rand() * kinds.length)]; s = k === "court" ? 1.5 : 1.2 + rand() * 0.2;
+          addProp(n, "house2", side * (1.75 + s / 2), s, k);
+        }
+        if (n % 9 === 4) addProp(n, "oak", (n % 18 === 4 ? 1 : -1) * 1.5, 0.4 + rand() * 0.12);
+        if (n % 40 === 22) addProp(n, "hydrant", rand() < 0.5 ? -1.3 : 1.3, 0.16);
+        if (n % 75 === 50) segments[n].flags = true;
+      }
+      // Speed bumps cover two of the three lanes and potholes sit in one, so there is always a way past.
+      for (n = 60; n < segments.length - 40; n += 26 + Math.floor(rand() * 34)) {
+        var open = Math.floor(rand() * 3), bump = rand() < 0.5;
+        if (bump) addProp(n - 34, "warn", 1.32, 0.3);
+        for (i = 0; i < 3; i++) if (bump ? i !== open : i === open) (segments[n].bumps = segments[n].bumps || []).push({ x: i * 0.66 - 0.66, w: bump ? 0.31 : 0.2, hole: !bump });
+      }
+      addArrows(4.8, 1.35);
+    },
+    bridge: function (rand) {
+      var n = 70, i, len, dir, power;
+      while (n < segments.length - 60) {
+        len = 55 + Math.floor(rand() * 45); dir = rand() < 0.5 ? -1 : 1; power = 0.55 + rand() * 0.45;
+        for (i = 0; i < len && n + i < segments.length; i++) segments[n + i].wind = dir * power * Math.sin(Math.PI * i / len);
+        for (i = -12; i < len; i += 12) addProp(n + i, "sock", i / 12 % 2 ? 1.3 : -1.3, 0.5, dir * power); // the first one warns you
+        n += len + 45 + Math.floor(rand() * 60);
+      }
+    },
+    jungle: function (rand) {
+      var n, i, len, x, w;
+      for (n = 0; n < segments.length; n += 2) {
+        var side = rand() < 0.5 ? -1 : 1, r = rand(), o = side * (1.6 + rand() * 3);
+        if (r < 0.55) { addProp(n, "jungle", o, 0.9 + rand() * 0.8); segments[n].props[segments[n].props.length - 1].solid = true; }
+        else if (r < 0.9) addProp(n, "fern", side * (1.3 + rand() * 2), 0.5 + rand() * 0.4);
+      }
+      for (n = 60; n < segments.length - 60; n += len + 45 + Math.floor(rand() * 60)) {
+        len = 12 + Math.floor(rand() * 12); x = [-0.62, 0, 0.62][Math.floor(rand() * 3)]; w = 0.3 + rand() * 0.12;
+        for (i = 0; i <= len; i++) segments[n + i].mud = [x, w * Math.sqrt(Math.sin(Math.PI * i / len)), w * Math.sqrt(Math.sin(Math.PI * Math.min(len, i + 1) / len))];
+      }
+    },
+    canyon: function (rand) {
+      var n;
+      for (n = 0; n < segments.length; n += 5) {
+        var side = rand() < 0.5 ? -1 : 1;
+        if (rand() < 0.6) addProp(n, rand() < 0.6 ? "rock" : "cactus", side * (1.24 + rand() * 0.1), 0.2 + rand() * 0.2);
+      }
+      for (n = 0; n <= segments.length; n++) segments[n % segments.length].top = [1900 + rand() * 1500, 1900 + rand() * 1500];
+      for (n = 110; n < segments.length - 60; n += 190 + Math.floor(rand() * 120)) segments[n].arch = true;
+      addArrows(3.4, 1.28);
+    },
+    oval: function (rand) {
+      for (var n = 0; n < segments.length; n++) {
+        if (n % 9 === 0 && Math.abs(segments[n].curve) < 1) addProp(n, "stand", 2.75, 2.4, n / 9 % 2);
+        if (n % 30 === 15) addProp(n, "flood", n % 60 === 15 ? -2.6 : 1.6, 0.7);
+        if (n % 18 === 4) addProp(n, "sign", -2.1 - rand() * 0.5, 0.9, n / 18 % 3 | 0);
+        if (n % 12 === 0 && rand() < 0.6) addProp(n, "oak", -4 - rand() * 4, 0.8 + rand() * 0.6);
+      }
+    }
+  };
   function findSeg(z) { return segments[Math.floor(wrapPos(z, trackLength) / segL) % segments.length]; }
 
   /* ---------- weather ---------- */
-  // Weather only recolors the track and adds clouds, rain or snow. It never changes grip or speed.
+  // Weather only changes what you see: colors, clouds, rain, snow, and how far you can see in the jungle. It never changes grip or speed.
   var WX_SUN = 0, WX_CLOUD = 1, WX_WET = 2;
   function weatherOf(seed) { return Math.floor(seedRng(seed, 401)() * 3); }
   function weatherName(t, wx) {
     if (t.cave) return "";
+    if (t.weathers) return t.weathers[wx];
     if (wx === WX_CLOUD) return "CLOUDY";
     if (wx === WX_WET) return t.fx === "snow" ? "SNOW" : "RAIN";
     return t.moon || t.stars ? "CLEAR" : "SUNNY";
@@ -439,7 +581,7 @@ button.small.alt { padding: 6px 7px; }
   function weatherNow(seed) { return cfg.wx ? cfg.wx - 1 : weatherOf(seed); }
   function raceName(tk, seed) {
     var w = weatherName(TRACKS[tk], weatherNow(seed));
-    return (cfg.ly ? LAYOUTS[1] : PATTERNS[patternOf(seed)]) + (w ? " · " + w : "");
+    return (cfg.ly ? LAYOUTS[1] : patternName(TRACKS[tk], seed)) + (w ? " · " + w : "");
   }
   function hexRgb(h) { var n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; }
   function mixHex(a, b, t) {
@@ -456,6 +598,7 @@ button.small.alt { padding: 6px 7px; }
     var t = {}, k, snow = base.fx === "snow", wet = wx === WX_WET;
     for (k in base) t[k] = base[k];
     if (snow) t.fxN = [20, 70, 190][wx];
+    if (base.storm) { t.rain = true; t.murk = [10, 14, 18][wx]; t.strikeMs = [8000, 6500, 4500][wx]; return t; } // always raining, more or less
     if (wx === WX_SUN) return t;
     var sg = wet ? 0.65 : 0.4, sl = wet ? (snow ? 0.85 : 0.62) : 0.88, gg = wet ? 0.3 : 0.15, gl = wet ? (snow ? 0.9 : 0.72) : 0.9;
     var sky = function (c) { return dull(c, sg, sl); }, land = function (c) { return dull(c, gg, gl); };
@@ -471,6 +614,27 @@ button.small.alt { padding: 6px 7px; }
       if (!snow) { t.rain = true; t.road = t.road.map(function (c, i) { return mixHex(c, t.sky[3], i ? 0.1 : 0.22); }); }
     }
     return t;
+  }
+  // Lightning, timed by the lobby's shared clock so friends see the same strikes. One strike per slot, never closer than 2.5 seconds.
+  // Returns its strength, from 0 to 1. x is where it hits, late is how long ago it was.
+  var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches, heard = 0;
+  function strike() {
+    var now = clock(), slot = Math.floor(now / THEME.strikeMs), rng = seedRng(worldSeed, slot);
+    var late = now - slot * THEME.strikeMs - rng() * (THEME.strikeMs - 2500);
+    return { slot: slot, late: late, x: rng(), rng: rng, power: late < 0 ? 0 : Math.exp(-late / 480) };
+  }
+  function drawBolt(st) {
+    if (!calm) { ctx.fillStyle = "rgba(190,215,255," + (st.power * 0.45).toFixed(3) + ")"; ctx.fillRect(0, 0, W, H / 2 + 1); }
+    if (st.late >= 0 && st.late < 260) {
+      var x = W * (0.1 + st.x * 0.8), y = 0;
+      ctx.strokeStyle = "#f2f7ff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y);
+      while (y < H * 0.46) { y += H * (0.03 + st.rng() * 0.05); x += (st.rng() - 0.5) * W * 0.07; ctx.lineTo(x, y); }
+      ctx.stroke(); ctx.lineWidth = 1;
+    }
+    if (st.power && heard !== st.slot) {
+      heard = st.slot;
+      if (ac && musicG && ac.state === "running" && st.late < 500) for (var i = 0; i < 6; i++) mnoise(ac.currentTime + 0.5 + i * 0.22, 0.5, "lowpass", 190 - i * 20, 0.5 - i * 0.07);
+    }
   }
   var drops = [], dropT = 0;
   function drawRain() {
@@ -530,8 +694,8 @@ button.small.alt { padding: 6px 7px; }
     var i, n;
     for (i = 0; i < segments.length; i++) segments[i].cars = [];
     cars = [];
-    for (i = 0; i < TRAFFIC_LEVELS[cfg.tf].n; i++) {
-      var lane = [-0.7, 0, 0.7][Math.floor(Math.random() * 3)];
+    for (i = 0; i < Math.round(TRAFFIC_LEVELS[cfg.tf].n * (THEME.cars || 1)); i++) {
+      var lane = lanes === 2 ? (Math.random() < 0.5 ? -0.5 : 0.5) : [-0.7, 0, 0.7][Math.floor(Math.random() * 3)];
       var z = Math.floor(Math.random() * (segments.length - 40) + 30) * segL;
       var car = { offset: lane + (Math.random() - 0.5) * 0.2, z: z, speed: maxSpeed / 4 + Math.random() * maxSpeed / 2.4, col: TRAFFIC[i % TRAFFIC.length], w: CAR_W, prevRel: 0, body: Math.floor(Math.random() * BODIES.length) };
       var sg = findSeg(z);
@@ -565,6 +729,8 @@ button.small.alt { padding: 6px 7px; }
   var lastPenalty = 0, crashToast = false, shake = 0, flash = 0, cdT = 0, lastCd = 0, overT = 0, demoT = 0, bounce = 0, braking_ = false;
   var bgA = 0, bgB = 0, best = 0, prevP = 0, view = "menu";
   var nmCombo = 0, nmTimer = 0, nmCount = 0;
+  var hop = 0; // the car's jump after a bump, from 1 down to 0
+  var slideV = 0; // sideways speed on slick roads
   var runD = 0, runLen = 1, newBest = false; // distance driven this race and the length of its lap, so laps are runD / runLen
   var raceId = 0, goAt = 0; // a lobby race: its id, and when the light goes green on the host's clock
   try { best = parseInt(localStorage.getItem("redline-best") || "0", 10) || 0; } catch (e) { best = 0; }
@@ -573,7 +739,7 @@ button.small.alt { padding: 6px 7px; }
   var coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
 
   function resetGame() {
-    position = segL * 2; playerX = 0; speed = 0; steerVis = 0;
+    position = segL * 2; playerX = 0; speed = 0; steerVis = 0; slideV = 0; hop = 0;
     score = 0; nextSec = 5000; timeLeft = DIFFS[runDf].start; cps = 0; nitro = 1; boost = 0; shake = 0; flash = 0; overT = 0;
     resetCars();
     prevP = runD = wrapPos(position + playerZ, trackLength); runLen = trackLength;
@@ -639,7 +805,13 @@ button.small.alt { padding: 6px 7px; }
     { bpm: 128, root: 55, sc: "pmaj", prog: [[0, M7], [-5, D7], [-3, m7], [-7, M7]], kick: "x...x...x...x...", snare: "....x.......x...", hat: "..x...x...x...x.", bass: "r.rr.r.rr.rr.r.r", bw: "sawtooth", arp: { w: "square", v: 0.04, o: 12, pat: [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3], f: 3200 }, pad: 0.05, lead: { w: "sawtooth", v: 0.05, d: 0.6, f: 3200 } },
     { bpm: 104, root: 55, sc: "pmaj", prog: [[0, M7], [-5, D7], [-3, m7], [-7, M7]], kick: "x.......x.......", snare: "....x.......x...", hat: "x.xxx.xxx.xxx.xx", hv: 0.008, sw: 0.18, bass: "r.....o.r.....5.", bw: "triangle", arp: { w: "triangle", v: 0.07, o: 12, pat: [0, 2, 1, 2, 0, 2, 1, 2, 0, 3, 1, 3, 0, 3, 1, 3], f: 2600, len: 0.18 }, pad: 0.04, lead: { w: "triangle", v: 0.07, d: 0.4, f: 2600 } },
     { bpm: 112, root: 50, sc: "pmaj", prog: [[0, M7], [-5, D7], [-3, m7], [-7, M7]], kick: "x...x...x...x...", snare: "....x.......x...", hat: "x.x.x.x.x.x.x.x.", hv: 0.012, stab: "..x...x...x...x.", bass: "r..r..o.r..r..5.", bw: "triangle", arp: { w: "triangle", v: 0.06, o: 24, pat: [0, 2, 3, 2, 1, 2, 3, 2, 0, 2, 3, 2, 1, 3, 2, 1], f: 3500, len: 0.12 }, pad: 0, lead: { w: "square", v: 0.04, d: 0.55, f: 2800 } },
-    { bpm: 84, root: 45, sc: "min", prog: [[0, m7], [-4, M7], [5, m7], [7, D7]], kick: "x.......x.x.....", snare: "", hat: "", bass: "r.......r.......", bw: "sine", drone: true, arp: { w: "sine", v: 0.06, o: 24, pat: [0, -1, -1, -1, -1, -1, 2, -1, -1, -1, 3, -1, -1, -1, -1, -1], f: 3000, len: 0.6 }, pad: 0.07, lead: { w: "sine", v: 0.04, d: 0.12, f: 2000 } }
+    { bpm: 84, root: 45, sc: "min", prog: [[0, m7], [-4, M7], [5, m7], [7, D7]], kick: "x.......x.x.....", snare: "", hat: "", bass: "r.......r.......", bw: "sine", drone: true, arp: { w: "sine", v: 0.06, o: 24, pat: [0, -1, -1, -1, -1, -1, 2, -1, -1, -1, 3, -1, -1, -1, -1, -1], f: 3000, len: 0.6 }, pad: 0.07, lead: { w: "sine", v: 0.04, d: 0.12, f: 2000 } },
+    { bpm: 124, root: 53, sc: "min", prog: [[0, m7], [-2, D7], [-4, M7], [-5, m7]], kick: "x...x...x...x...", snare: "....x.......x..x", hat: "..x...x...x...xx", bass: "rrorrrorrrorrror", bw: "sawtooth", bf: 640, arp: { w: "sawtooth", v: 0.035, o: 24, pat: [0, -1, 2, 1, -1, 3, 2, -1, 0, -1, 2, 1, -1, 3, 1, 2], f: 2800 }, pad: 0.05, lead: { w: "square", v: 0.045, d: 0.4, f: 2600 } },
+    { bpm: 116, root: 57, sc: "maj", prog: [[0, M7], [-3, m7], [5, M7], [-5, D7]], kick: "x...x...x...x...", snare: "....x.......x...", hat: "x.xxx.xxx.xxx.xx", hv: 0.01, bass: "r..r..r.o..r..5.", bw: "triangle", arp: { w: "triangle", v: 0.06, o: 12, pat: [0, 1, 2, 3, 2, 3, 1, 2, 0, 1, 2, 3, 2, 3, 1, 2], f: 3000, len: 0.2 }, pad: 0.06, lead: { w: "sawtooth", v: 0.045, d: 0.35, f: 2800 } },
+    { bpm: 132, root: 47, sc: "pmin", prog: [[0, m7], [0, m7], [3, M7], [-2, D7]], kick: "x..x..x...x.x...", snare: "....x..x.x..x.x.", hat: "x.xxx.xxx.xxx.xx", hv: 0.014, bass: "r..r..r...r.o...", bw: "square", bf: 380, arp: { w: "triangle", v: 0.06, o: 12, pat: [0, -1, 2, -1, 3, -1, -1, 1, 0, -1, 2, -1, 3, 1, -1, 2], f: 1700, len: 0.1 }, pad: 0.05, lead: { w: "triangle", v: 0.05, d: 0.3, f: 1800 } },
+    { bpm: 126, root: 52, sc: "pmin", prog: [[0, m7], [3, M7], [-2, D7], [0, m7]], kick: "x.....x.x.....x.", snare: "....x.......x...", hat: "x.xxx.xxx.xxx.xx", hv: 0.014, bass: "r.rr..r.r.rr..5.", bw: "sawtooth", arp: { w: "square", v: 0.035, o: 12, pat: [0, 2, 3, 2, 0, 2, 3, 2, 1, 2, 3, 2, 1, 2, 3, 2], f: 2000, len: 0.08 }, pad: 0.03, lead: { w: "sawtooth", v: 0.05, d: 0.45, f: 2400 } },
+    { bpm: 144, root: 52, sc: "pmaj", prog: [[0, D7], [5, D7], [7, D7], [0, D7]], kick: "x...x...x...x.x.", snare: "....x.......x...", hat: "x.x.x.x.x.x.x.x.", bass: "r.r5r.r5r.r5r.o.", bw: "sawtooth", stab: "x.....x.....x...", arp: { w: "square", v: 0.03, o: 12, pat: [0, -1, 1, -1, 2, -1, 1, -1, 0, -1, 1, -1, 3, -1, 2, -1], f: 2400 }, pad: 0, lead: { w: "square", v: 0.045, d: 0.55, f: 2800 } },
+    { bpm: 94, root: 53, sc: "pmin", prog: [[0, m7], [5, D7], [0, m7], [-4, M7]], kick: "x..x....x.x.....", snare: "....x.......x...", hat: "x.xxx.x.x.xxx.xx", hv: 0.014, sw: 0.22, bass: "r..r..o.r.r...5.", bw: "square", bf: 420, stab: "....x.......x...", arp: { w: "sine", v: 0.06, o: 24, pat: [0, -1, -1, 2, -1, -1, 3, -1, 1, -1, -1, 2, -1, -1, 0, -1], f: 2600, len: 0.25 }, pad: 0.06, lead: { w: "sine", v: 0.07, d: 0.4, f: 3200 } }
   ];
   function mf(m) { return 440 * Math.pow(2, (m - 69) / 12); }
   function mrng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -867,6 +1039,7 @@ button.small.alt { padding: 6px 7px; }
   /* ---------- track and traffic selection ---------- */
   function loadTrack() {
     THEME = weatherTheme(TRACKS[cfg.tk], weatherNow(cfg.ls)); FOG = THEME.fog; loadedTrack = cfg.tk; loadedKey = worldKey();
+    roadW = 2000 * (THEME.width || 1); CAR_W = 0.4 / (THEME.width || 1); lanes = THEME.lanes || 3;
     buildTrack(); buildArt(); resetCars();
     startMusic(loadedTrack);
   }
@@ -946,7 +1119,7 @@ button.small.alt { padding: 6px 7px; }
   }
   // A small still of a level for its tile, in the weather that is picked.
   function drawTile(c, i) {
-    var g = c.getContext("2d"), w = c.width, h = c.height, hz = h * 0.52, x, k;
+    var g = c.getContext("2d"), w = c.width, h = c.height, hz = h * 0.52, x, y, k;
     var t = weatherTheme(TRACKS[i], cfg.wx ? cfg.wx - 1 : WX_SUN);
     var sky = g.createLinearGradient(0, 0, 0, hz);
     for (k = 0; k < 4; k++) sky.addColorStop(k / 3, t.sky[k]);
@@ -957,6 +1130,12 @@ button.small.alt { padding: 6px 7px; }
     for (x = 0; x < w; x++) { k = h * (0.04 + 0.1 * Math.abs(Math.sin(x / w * 7 + i))); g.fillRect(x, hz - k, 1, k); }
     g.fillStyle = t.grass[0]; g.fillRect(0, hz, w, h - hz);
     if (t.water) { g.fillStyle = t.water[0]; g.fillRect(0, hz, w * 0.3, h - hz); }
+    if (t.scenery === "bridge") { g.fillStyle = t.rock[0]; [0.36, 0.62].forEach(function (q) { g.fillRect(w * q, h * 0.08, 3, h * 0.5); }); g.fillRect(w * 0.36, h * 0.16, w * 0.26, 2); g.fillRect(w * 0.36, h * 0.32, w * 0.26, 2); }
+    if (t.scenery === "city") for (k = 0; k < 10; k++) { x = k < 5 ? k * 0.075 : 0.62 + (k - 5) * 0.08; y = h * (0.12 + (k * 7 % 5) * 0.07); g.fillStyle = k % 2 ? "#231a4a" : "#1d1740"; g.fillRect(w * x, y, w * 0.08, hz + h * 0.1 - y); g.fillStyle = ["#ff3dae", "#3de1ff", "#ffd23d"][k % 3]; g.fillRect(w * x, y, w * 0.08, 1); for (var q = y + 3; q < hz; q += 4) g.fillRect(w * x + 2 + q % 3 * 2, q, 1, 1); }
+    if (t.scenery === "canyon") { g.fillStyle = t.rock[0]; g.beginPath(); g.moveTo(0, 0); g.lineTo(w * 0.2, h * 0.05); g.lineTo(w * 0.4, hz); g.lineTo(0, h); g.fill(); g.fillStyle = t.rock[1]; g.beginPath(); g.moveTo(w, 0); g.lineTo(w * 0.8, h * 0.08); g.lineTo(w * 0.55, hz); g.lineTo(w, h); g.fill(); }
+    if (t.scenery === "jungle") for (k = 0; k < 8; k++) { g.fillStyle = t.tree[k % 2]; g.beginPath(); g.arc(w * (k < 4 ? k * 0.09 : 0.7 + (k - 4) * 0.1), hz * (0.75 + k % 3 * 0.15), h * 0.15, 0, 7); g.fill(); }
+    if (t.scenery === "hood") for (k = 0; k < 7; k++) { x = k < 4 ? k * 0.1 : 0.66 + (k - 4) * 0.115; y = h * (0.16 + k * 3 % 4 * 0.05); g.fillStyle = ["#b5563f", "#d9a05a", "#5f8fa8", "#c77a86"][k % 4]; g.fillRect(w * x, y, w * 0.1, hz + h * 0.14 - y); g.fillStyle = "#35506a"; for (var r = y + 4; r < hz; r += 7) { g.fillRect(w * x + 2, r, 3, 4); g.fillRect(w * x + 7, r, 3, 4); } }
+    if (t.scenery === "oval") { g.fillStyle = "#3a3a4c"; g.fillRect(w * 0.6, hz * 0.55, w * 0.4, hz * 0.5); for (k = 0; k < 40; k++) { g.fillStyle = ["#ff5a6e", "#ffd23d", "#3de1ff", "#ffffff"][k % 4]; g.fillRect(w * 0.61 + k * 7 % 42, hz * 0.62 + k % 4 * 3, 2, 2); } }
     var road = g.createLinearGradient(0, hz, 0, h);
     if (t.rainbow) for (k = 0; k < 6; k++) road.addColorStop(k / 5, "hsl(" + k * 60 + ",85%,56%)");
     else { road.addColorStop(0, t.road[1]); road.addColorStop(1, t.road[0]); }
@@ -966,7 +1145,7 @@ button.small.alt { padding: 6px 7px; }
       g.quadraticCurveTo(w / 2 + bend * 0.2, h * 0.7, w * (0.5 - q[0]), h); g.lineTo(w * (0.5 + q[0]), h);
       g.quadraticCurveTo(w / 2 + bend * 0.9, h * 0.7, w / 2 + bend + 1, hz); g.fill();
     });
-    if (t.rain) { g.strokeStyle = "rgba(215,228,245,0.6)"; g.beginPath(); for (k = 0; k < 22; k++) { x = k * 37 % w; var y = k * 23 % h; g.moveTo(x, y); g.lineTo(x - 1.5, y + 6); } g.stroke(); }
+    if (t.rain) { g.strokeStyle = "rgba(215,228,245,0.6)"; g.beginPath(); for (k = 0; k < 22; k++) { x = k * 37 % w; y = k * 23 % h; g.moveTo(x, y); g.lineTo(x - 1.5, y + 6); } g.stroke(); }
     if (t.fx === "snow") { g.fillStyle = "#ffffff"; for (k = 0; k < 14; k++) g.fillRect(k * 37 % w, k * 23 % h, 1, 1); }
   }
   function renderOpts(el) {
@@ -1052,14 +1231,18 @@ button.small.alt { padding: 6px 7px; }
     poly(r1, p1.y, r2, p2.y, r2, p2.y - h2, r1, p1.y - h1, wc);
     poly(l1, p1.y - h1, r1, p1.y - h1, r2, p2.y - h2, l2, p2.y - h2, cc);
   }
+  var WIND = 1.15; // how hard the strongest gust pushes, in half road widths per second; full steering is 2
   function trackLimits(dt, seg) {
     var lo = 99, hi = 99, wm;
     if (THEME.cave) { lo = hi = CAVE_WALL; }
+    else if (THEME.wall) { lo = hi = THEME.wall; }
+    else if (THEME.wallR) { hi = THEME.wallR; }
     else if (THEME.water) {
       wm = waterMode(seg.index);
       if (wm === -1 || wm === 2) lo = wm === 2 ? 1.3 : 2.3;
       if (wm === 1 || wm === 2) hi = wm === 2 ? 1.3 : 2.3;
     }
+    if (playerX < -lo || playerX > hi) slideV = 0;
     if (playerX < -lo) { playerX = -lo; speed *= Math.max(0, 1 - 1.5 * dt); shake = Math.max(shake, 0.3); }
     if (playerX > hi) { playerX = hi; speed *= Math.max(0, 1 - 1.5 * dt); shake = Math.max(shake, 0.3); }
   }
@@ -1234,6 +1417,226 @@ button.small.alt { padding: 6px 7px; }
     ctx.moveTo(x - w * 0.38, y - h * 0.7); ctx.lineTo(x - w * 0.1, y - h); ctx.lineTo(x + w * 0.05, y - h * 0.2); ctx.lineTo(x - w * 0.3, y - h * 0.1); ctx.closePath(); ctx.fill();
   }
 
+  /* ---------- drawing the maps with their own rules ---------- */
+  // A wall or cable at road offset o, between two heights, along one segment. It fades into the distance like the road does.
+  function sidePoly(seg, o, lo1, hi1, lo2, hi2, col) {
+    var a = seg.p1.screen, b = seg.p2.screen, u1 = a.scale * H / 2, u2 = b.scale * H / 2;
+    var xa = a.x + a.w * o, xb = b.x + b.w * o, f;
+    for (f = 0; f < 2; f++) {
+      if (f) { if (seg.fog > 0.97) break; ctx.globalAlpha = 1 - seg.fog; }
+      poly(xa, a.y - lo1 * u1, xb, b.y - lo2 * u2, xb, b.y - hi2 * u2, xa, a.y - hi1 * u1, f ? FOG : col);
+    }
+    ctx.globalAlpha = 1;
+  }
+  // A beam or post facing you at the near end of a segment, from road offset o1 to o2.
+  function frontRect(seg, o1, o2, lo, hi, col) {
+    var a = seg.p1.screen, u = a.scale * H / 2, x = a.x + a.w * o1, w = Math.max(1, a.w * (o2 - o1));
+    ctx.globalAlpha = 0.25 + 0.75 * seg.fog;
+    ctx.fillStyle = col; ctx.fillRect(x, a.y - hi * u, w, Math.max(1, (hi - lo) * u));
+    ctx.globalAlpha = 1;
+  }
+  var SPAN = 120, TOWER_H = 9500; // bridge towers: segments between them, and height
+  function cableH(n) { var t = (n % SPAN) / SPAN * 2 - 1; return 1100 + (TOWER_H - 1500) * t * t; }
+  var SIDES = {
+    bridge: function (seg) {
+      var n = seg.index, k = n % SPAN, red = THEME.rock, a = seg.p1.screen, b = seg.p2.screen, s, h1 = cableH(n), h2 = cableH(k === SPAN - 1 ? 0 : n + 1);
+      if (segments.length - n < SPAN && n - k + SPAN > segments.length) h1 = h2 = 0; // no tower to hang from on the last stretch
+      for (s = -1; s <= 1; s += 2) {
+        var o = s * 1.2;
+        sidePoly(seg, o, 0, 130, 0, 130, "#b9b2aa");
+        sidePoly(seg, o, 330, 400, 330, 400, red[0]);
+        if (n % 2 === 0) frontRect(seg, o - 0.008, o + 0.008, 0, 400, red[1]);
+        if (h1) {
+          var ua = a.scale * H / 2, ub = b.scale * H / 2;
+          ctx.strokeStyle = red[1]; ctx.globalAlpha = 0.2 + 0.8 * seg.fog; ctx.lineWidth = clamp(a.w * 0.02, 1, 5);
+          ctx.beginPath(); ctx.moveTo(a.x + a.w * o, a.y - h1 * ua); ctx.lineTo(b.x + b.w * o, b.y - h2 * ub); ctx.stroke();
+          if (n % 4 === 0) { ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.x + a.w * o, a.y - 400 * ua); ctx.lineTo(a.x + a.w * o, a.y - h1 * ua); ctx.stroke(); }
+          ctx.globalAlpha = 1; ctx.lineWidth = 1;
+        }
+      }
+      if (k === 0 && h1) {
+        for (s = -1; s <= 1; s += 2) { frontRect(seg, s * 1.27 - 0.08, s * 1.27 + 0.08, 0, TOWER_H, red[0]); frontRect(seg, s * 1.27 + 0.03, s * 1.27 + 0.08, 0, TOWER_H, red[1]); }
+        [3400, 5600, 7700].forEach(function (y) { frontRect(seg, -1.27, 1.27, y, y + 420, red[0]); frontRect(seg, -1.27, 1.27, y, y + 120, red[1]); });
+      }
+    },
+    hood: function (seg) {
+      (seg.bumps || []).forEach(function (b) { // a cone marks each pothole
+        if (!b.hole) return;
+        var q = seg.p2.screen, cx = q.x + b.x * q.w, cw = q.w * 0.09, ch = cw * 1.5;
+        ctx.globalAlpha = 0.4 + 0.6 * seg.fog;
+        tri(cx - cw / 2, q.y, cx + cw / 2, q.y, cx, q.y - ch, "#ff6a1a"); ctx.fillStyle = "#ffffff"; ctx.fillRect(cx - cw * 0.24, q.y - ch * 0.55, cw * 0.48, ch * 0.2);
+        ctx.globalAlpha = 1;
+      });
+      if (!seg.flags) return; // bunting across the street
+      var a = seg.p1.screen, u = a.scale * H / 2, cols = ["#ff5a6e", "#ffd23d", "#3dbfe0", "#59d68a", "#ffffff"], i, w = a.w * 3 / 18;
+      frontRect(seg, -1.53, -1.5, 0, 2600, "#6b5a4a"); frontRect(seg, 1.5, 1.53, 0, 2600, "#6b5a4a");
+      ctx.globalAlpha = 0.25 + 0.75 * seg.fog;
+      ctx.strokeStyle = "#6b5a4a"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a.x - a.w * 1.5, a.y - 2600 * u); ctx.quadraticCurveTo(a.x, a.y - 1500 * u, a.x + a.w * 1.5, a.y - 2600 * u); ctx.stroke();
+      for (i = 0; i < 18; i++) {
+        var t = (i + 0.5) / 9 - 1, x = a.x + a.w * 1.5 * t, y = a.y - (2050 + 550 * t * t) * u;
+        tri(x - w * 0.42, y, x + w * 0.42, y, x, y + 330 * u, cols[i % 5]);
+      }
+      ctx.globalAlpha = 1;
+    },
+    canyon: function (seg) {
+      var nx = segments[(seg.index + 1) % segments.length].top, c = THEME.rock[Math.floor(seg.index / 2) % 2], s;
+      for (s = 0; s < 2; s++) {
+        var o = s ? 1.5 : -1.5, h1 = seg.top[s], h2 = nx[s];
+        sidePoly(seg, o, 0, h1, 0, h2, c);
+        sidePoly(seg, o, 620, 800, 620, 800, "#d08a58"); sidePoly(seg, o, 1250, 1340, 1250, 1340, "#8a4226"); // layers in the rock
+      }
+      if (seg.arch) { frontRect(seg, -1.6, 1.6, 3000, 3900, THEME.rock[1]); frontRect(seg, -1.6, 1.6, 3650, 3900, "#cf8455"); frontRect(seg, -1.6, -1.25, 0, 3900, THEME.rock[1]); frontRect(seg, 1.25, 1.6, 0, 3900, THEME.rock[1]); }
+    },
+    oval: function (seg) {
+      sidePoly(seg, 1.34, 0, 420, 0, 420, THEME.rock[0]);
+      sidePoly(seg, 1.34, 300, 420, 300, 420, seg.dark ? THEME.rock[1] : "#ffffff");
+      if (seg.index % 6 === 0) frontRect(seg, 1.335, 1.345, 400, 1200, "#6a6a78");
+      sidePoly(seg, 1.34, 1150, 1200, 1150, 1200, "#6a6a78");
+    }
+  };
+  function drawBay(hz) {
+    var g = ctx.createLinearGradient(0, hz, 0, H), now = performance.now() / 1000;
+    g.addColorStop(0, mixHex(THEME.ground, THEME.fog, 0.7)); g.addColorStop(0.35, THEME.ground); g.addColorStop(1, mixHex(THEME.ground, "#0c2c44", 0.45));
+    ctx.fillStyle = g; ctx.fillRect(0, hz, W, H - hz);
+    ctx.fillStyle = "rgba(255,255,255,0.3)"; // glints
+    for (var i = 0; i < 70; i++) {
+      var d = wrapPos(i * 0.618 + position / 60000, 1), y = hz + 3 + d * d * (H - hz), w = 2 + d * 16;
+      if (Math.sin(now * 2 + i * 1.7) > -0.2) ctx.fillRect(Math.floor(wrapPos(i * 137.5 - bgA * W * 0.6, W + 40) - 20), Math.floor(y), Math.ceil(w), 1);
+    }
+  }
+  // Streaks that show which way the gust blows, and an arrow you can read at a glance.
+  function drawWind(wind) {
+    var p = Math.abs(wind), dir = wind > 0 ? 1 : -1, now = performance.now() / 1000, i;
+    if (p < 0.08) return;
+    ctx.strokeStyle = "rgba(255,255,255," + (0.25 + p * 0.4).toFixed(2) + ")"; ctx.lineWidth = 1; ctx.beginPath();
+    for (i = 0; i < 16; i++) {
+      var x = wrapPos(i * 97 + dir * now * (260 + i % 5 * 60), W + 80) - 40, y = H * (0.2 + (i * 0.381 % 1) * 0.7);
+      ctx.moveTo(x, y); ctx.lineTo(x - dir * (14 + p * 26), y + 2);
+    }
+    ctx.stroke();
+    var n = p > 0.6 ? 3 : p > 0.3 ? 2 : 1, ax = W / 2, ay = H * 0.38;
+    ctx.fillStyle = "#1a1530"; ctx.fillRect(ax - 34, ay - 10, 68, 20);
+    for (i = 0; i < 3; i++) { var cx = ax + dir * (i * 18 - 18); tri(cx - dir * 6, ay - 7, cx + dir * 7, ay, cx - dir * 6, ay + 7, i < n ? "#ffd23d" : "#4a4468"); }
+  }
+  // Detailed scenery is drawn once and then scaled, which is much cheaper than drawing every window each frame.
+  var art = {};
+  function sprite(key, w, h, paint) {
+    if (!art[key]) { var c = document.createElement("canvas"); c.width = w; c.height = h; paint(c.getContext("2d"), w, h); art[key] = c; }
+    return art[key];
+  }
+  function stamp(c, x, y, w) { var h = w * c.height / c.width; ctx.drawImage(c, x - w / 2, y - h, w, h); }
+  function paintTower(v) {
+    return function (g, w, h) {
+      var r = mrng(v * 71 + 5), neon = ["#ff3dae", "#3de1ff", "#ffd23d", "#8a5bff"][v % 4], x, y;
+      g.fillStyle = ["#1d1740", "#231a4a", "#171a3c", "#2a1846"][v % 4]; g.fillRect(0, 0, w, h);
+      for (y = 8; y < h - 18; y += 7) for (x = 5; x < w - 6; x += 7) {
+        g.fillStyle = r() < 0.42 ? ["#ffd88a", "#ffe9b8", "#7ad7ff", "#ff9ade"][Math.floor(r() * 4)] : "#120e2a";
+        g.fillRect(x, y, 4, 4);
+      }
+      g.fillStyle = neon; g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 2, h); g.fillRect(w - 2, 0, 2, h);
+      g.fillStyle = "#0c0920"; g.fillRect(0, h - 16, w, 16); // shop front
+      for (x = 4; x < w - 10; x += 14) { g.fillStyle = ["#ff3dae", "#3de1ff", "#ffd23d"][Math.floor(r() * 3)]; g.fillRect(x, h - 13, 10, 9); }
+      if (v % 2) { x = v % 4 === 1 ? 8 : w - 22; g.fillStyle = "#0c0920"; g.fillRect(x, h * 0.35, 14, h * 0.35); g.fillStyle = neon; for (y = h * 0.37; y < h * 0.68; y += 9) g.fillRect(x + 3, y, 8, 6); }
+    };
+  }
+  // Neighborhood blocks: brick row houses with stoops, a corner store, a mural and a basketball court.
+  var BLOCKS = {
+    row: function (v) {
+      return function (g, w, h) {
+        for (var i = 0; i < 2; i++) {
+          var x = i * w / 2, k = (v + i * 2) % 5, wall = ["#b5563f", "#d9a05a", "#5f8fa8", "#c77a86", "#7f9a62"][k], trim = ["#f4e6cf", "#7a3b2a", "#f4f0e4", "#fff0e0", "#f0ead0"][k], y, c;
+          g.fillStyle = wall; g.fillRect(x, 6, w / 2, h - 6);
+          g.fillStyle = "rgba(0,0,0,0.1)"; for (y = 12; y < h; y += 5) g.fillRect(x, y, w / 2, 1);
+          g.fillStyle = trim; g.fillRect(x, 3, w / 2, 6); g.fillRect(x + w / 2 - 1, 6, 1, h);
+          for (y = 18; y < h - 40; y += 28) for (c = 0; c < 2; c++) {
+            g.fillStyle = trim; g.fillRect(x + 8 + c * 24, y - 2, 16, 21); g.fillStyle = "#35506a"; g.fillRect(x + 10 + c * 24, y, 12, 16); g.fillStyle = "#9cc8e4"; g.fillRect(x + 10 + c * 24, y, 5, 7);
+            if ((c + v + y) % 3 === 0) { g.fillStyle = "#3c8a3c"; g.fillRect(x + 8 + c * 24, y + 15, 16, 4); g.fillStyle = "#ff7a9a"; g.fillRect(x + 11 + c * 24, y + 14, 3, 2); g.fillRect(x + 18 + c * 24, y + 14, 3, 2); }
+          }
+          g.fillStyle = trim; g.fillRect(x + 8, h - 38, 18, 30); g.fillStyle = ["#7a2f2a", "#2f5a7a", "#d9b03a", "#3c6a4a", "#7a3b6a"][k]; g.fillRect(x + 10, h - 36, 14, 28);
+          g.fillStyle = "#cfc6b6"; g.fillRect(x + 5, h - 9, 24, 4); g.fillStyle = "#b5ab9a"; g.fillRect(x + 2, h - 5, 30, 5);
+          g.fillStyle = "#35506a"; g.fillRect(x + 34, h - 34, 14, 18);
+        }
+      };
+    },
+    store: function (g, w, h) {
+      g.fillStyle = "#c98a4a"; g.fillRect(0, 6, w, h); g.fillStyle = "#f4e6cf"; g.fillRect(0, 3, w, 6);
+      for (var x = 8; x < w - 10; x += 26) { g.fillStyle = "#f4e6cf"; g.fillRect(x - 2, 16, 18, 24); g.fillStyle = "#35506a"; g.fillRect(x, 18, 14, 20); }
+      g.fillStyle = "#1f6a4a"; g.fillRect(0, h - 58, w, 16); g.fillStyle = "#ffe9a0"; g.font = "8px 'Press Start 2P', monospace"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("CORNER MART", w / 2, h - 49);
+      for (x = 0; x < w; x += 10) { g.fillStyle = x % 20 ? "#ffffff" : "#e8453a"; g.fillRect(x, h - 42, 10, 9); }
+      g.fillStyle = "#2f4a5c"; g.fillRect(5, h - 33, w - 10, 33); g.fillStyle = "#ffe9b8"; g.fillRect(8, h - 30, 32, 18); g.fillRect(66, h - 30, w - 76, 18);
+      for (x = 8; x < w - 12; x += 7) if (x < 38 || x > 66) { g.fillStyle = ["#ff7a3a", "#59d68a", "#ffd23d", "#e8453a"][x % 4]; g.fillRect(x, h - 11, 6, 6); }
+    },
+    mural: function (g, w, h) {
+      g.fillStyle = "#f2b04a"; g.fillRect(0, 0, w, h);
+      [["#ff7a4a", 50], ["#e8456a", 38], ["#8a4fc0", 26]].forEach(function (q) { g.fillStyle = q[0]; g.beginPath(); g.arc(w / 2, h * 0.62, q[1], 0, 7); g.fill(); });
+      g.fillStyle = "#ffe98a"; g.beginPath(); g.arc(w / 2, h * 0.62, 14, 0, 7); g.fill();
+      g.fillStyle = "#2f9a8a"; g.beginPath(); g.moveTo(0, h); g.lineTo(0, h * 0.72); g.quadraticCurveTo(w * 0.25, h * 0.55, w * 0.5, h * 0.78); g.quadraticCurveTo(w * 0.75, h * 0.98, w, h * 0.7); g.lineTo(w, h); g.fill();
+      [[20, 24], [w - 22, 30], [w * 0.4, 16]].forEach(function (b) { g.fillStyle = "#ffffff"; g.beginPath(); g.ellipse(b[0], b[1], 9, 3, -0.5, 0, 7); g.ellipse(b[0] + 8, b[1] + 1, 9, 3, 0.5, 0, 7); g.fill(); });
+      for (var x = 6; x < w; x += 15) { g.fillStyle = ["#ff5a9a", "#ffffff", "#ffd23d"][x % 3]; g.beginPath(); g.arc(x, h - 10 - x % 4 * 3, 4, 0, 7); g.fill(); }
+      g.fillStyle = "#8a4a34"; g.fillRect(0, 0, w, 5);
+    },
+    court: function (g, w, h) {
+      var x, y = h - 14;
+      g.fillStyle = "#3f8a6a"; g.fillRect(0, y, w, 14); g.fillStyle = "#ffffff"; g.fillRect(0, y + 4, w, 1); g.fillRect(w / 2, y, 1, 14);
+      g.strokeStyle = "rgba(90,100,110,0.55)"; g.lineWidth = 1; g.beginPath();
+      for (x = -40; x < w; x += 7) { g.moveTo(x, y); g.lineTo(x + 40, y - 40); g.moveTo(x + 40, y); g.lineTo(x, y - 40); } g.stroke();
+      g.fillStyle = "#5a646e"; for (x = 0; x < w; x += 28) g.fillRect(x, y - 42, 2, 42); g.fillRect(0, y - 42, w, 2);
+      g.clearRect(0, 0, w, y - 42);
+      [18, w - 22].forEach(function (q) { g.fillStyle = "#3a3a44"; g.fillRect(q, y - 52, 3, 60); g.fillStyle = "#ffffff"; g.fillRect(q - 11, y - 66, 25, 17); g.fillStyle = "#e8453a"; g.fillRect(q - 5, y - 60, 13, 8); g.fillStyle = "#ffffff"; g.fillRect(q - 3, y - 58, 9, 5); g.fillStyle = "#ff7a2a"; g.fillRect(q - 5, y - 49, 13, 2); g.fillStyle = "#f4f4f4"; g.fillRect(q - 3, y - 47, 9, 5); });
+    }
+  };
+  var PROPS = {
+    house2: function (x, y, w, k) {
+      var row = k.slice(0, 3) === "row", v = +k.slice(3);
+      stamp(sprite("hood-" + k, 110, row ? 128 : k === "store" ? 104 : k === "mural" ? 84 : 92, row ? BLOCKS.row(v) : BLOCKS[k]), x, y, w);
+    },
+    warn: function (x, y, w) {
+      var c = y - w * 1.9, r = w * 0.62;
+      ctx.fillStyle = "#2c2a3a"; ctx.fillRect(x - w * 0.05, c, w * 0.1, w * 1.9);
+      poly(x, c - r, x + r, c, x, c + r, x - r, c, "#ffd23d");
+      ctx.fillStyle = "#14121c"; ctx.fillRect(x - r * 0.5, c + r * 0.12, r, r * 0.14); disc(x, c + r * 0.02, r * 0.26, "#14121c");
+    },
+    hydrant: function (x, y, w) { ctx.fillStyle = "#e8322c"; ctx.fillRect(x - w * 0.25, y - w * 1.1, w * 0.5, w * 1.1); ctx.fillRect(x - w * 0.45, y - w * 0.75, w * 0.9, w * 0.25); ctx.fillStyle = "#ffd23d"; ctx.fillRect(x - w * 0.3, y - w * 1.25, w * 0.6, w * 0.2); },
+    tower: function (x, y, w, v) { stamp(sprite("tower" + v, 84, [190, 250, 150, 280, 210, 170, 300, 230][v], paintTower(v)), x, y, w); },
+    arrow: function (x, y, w, v) {
+      var h = w * 0.8, top = y - h * 1.7;
+      ctx.fillStyle = "#2c2a3a"; ctx.fillRect(x - w * 0.05, top, w * 0.1, h * 1.7);
+      ctx.fillStyle = "#ffd23d"; ctx.fillRect(x - w / 2, top, w, h);
+      for (var i = -1; i <= 1; i += 2) { var cx = x + i * w * 0.22; tri(cx - v * w * 0.14, top + h * 0.15, cx + v * w * 0.16, top + h / 2, cx - v * w * 0.14, top + h * 0.85, "#14121c"); }
+    },
+    sock: function (x, y, w, v) {
+      var h = w * 2.1, d = v > 0 ? 1 : -1, l = w * (0.6 + Math.abs(v) * 0.8), top = y - h, flap = Math.sin(performance.now() / 110 + x) * w * 0.06;
+      ctx.fillStyle = "#f4efe4"; ctx.fillRect(x - Math.max(1, w * 0.04), top, Math.max(2, w * 0.08), h);
+      for (var i = 0; i < 4; i++) {
+        var a = i / 4, b = (i + 1) / 4, ra = w * 0.2 * (1 - a * 0.5), rb = w * 0.2 * (1 - b * 0.5), drop = (1 - Math.abs(v)) * l * 0.5;
+        poly(x + d * l * a, top + a * drop + flap * a, x + d * l * b, top + b * drop + flap * b, x + d * l * b, top + b * drop + flap * b + rb * 2, x + d * l * a, top + a * drop + flap * a + ra * 2, i % 2 ? "#ffffff" : "#ff5a1f");
+      }
+    },
+    jungle: function (x, y, w) {
+      var h = w * 3, t = THEME.tree, i;
+      poly(x - w * 0.14, y, x + w * 0.14, y, x + w * 0.07, y - h * 0.75, x - w * 0.07, y - h * 0.75, "#3a2a1c");
+      disc(x - w * 0.42, y - h * 0.72, w * 0.36, t[0]); disc(x + w * 0.42, y - h * 0.74, w * 0.36, t[0]); disc(x, y - h * 0.84, w * 0.5, t[0]); disc(x - w * 0.12, y - h * 0.9, w * 0.32, t[1]);
+      ctx.fillStyle = "#2a5a2c";
+      for (i = 0; i < 4; i++) ctx.fillRect(x + (i * 0.28 - 0.5) * w, y - h * 0.68, Math.max(1, w * 0.03), h * (0.14 + (i * 7 % 3) * 0.08));
+    },
+    fern: function (x, y, w) {
+      for (var i = -2; i <= 2; i++) tri(x - w * 0.08, y, x + w * 0.08, y, x + i * w * 0.3, y - w * (0.75 - Math.abs(i) * 0.16), THEME.tree[(i + 2) % 2]);
+    },
+    stand: function (x, y, w, v) {
+      stamp(sprite("stand" + v, 120, 74, function (g, sw, sh) {
+        var r = mrng(v + 9), cx, cy;
+        g.fillStyle = "#3a3a4c"; g.fillRect(0, 12, sw, sh - 12); g.fillStyle = "#e8322c"; g.fillRect(0, 6, sw, 7); g.fillStyle = "#ffffff"; g.fillRect(0, 6, sw, 2);
+        for (cy = 18; cy < sh - 10; cy += 5) for (cx = 2; cx < sw - 3; cx += 4) if (r() < 0.85) { g.fillStyle = ["#ff5a6e", "#ffd23d", "#3de1ff", "#f4efe4", "#59d68a", "#9a78ff"][Math.floor(r() * 6)]; g.fillRect(cx, cy, 3, 3); }
+        g.fillStyle = "#5a5a70"; for (cx = 0; cx < sw; cx += 39) g.fillRect(cx, 12, 3, sh);
+      }), x, y, w);
+    },
+    flood: function (x, y, w) {
+      var h = w * 5, i;
+      ctx.fillStyle = "#4a4a5c"; ctx.fillRect(x - w * 0.05, y - h, w * 0.1, h); ctx.fillRect(x - w * 0.5, y - h, w, w * 0.4);
+      ctx.fillStyle = "#fffbe0"; for (i = 0; i < 8; i++) ctx.fillRect(x + (i % 4 * 0.24 - 0.46) * w, y - h + (i > 3 ? 0.22 : 0.05) * w, w * 0.18, w * 0.13);
+    }
+  };
+
   // Solid player cars: both clients run the same check against each other's estimated position,
   // so a bump nudges both cars apart. Only a car that runs into a clearly slower one crashes and loses time.
   // The margin covers speeds that are slightly out of date, so two evenly matched cars never both pay.
@@ -1385,7 +1788,7 @@ button.small.alt { padding: 6px 7px; }
   // The player who creates a lobby is the host. Everyone else connects straight to the host over WebRTC (PeerJS),
   // and the host shares the roster back out. The free PeerJS broker is only used to introduce the browsers.
   // Change the number whenever lobbies stop working with older versions of the game, so that the two cannot meet.
-  var P2P_PREFIX = "redline-coast-v2-";
+  var P2P_PREFIX = "redline-coast-v3-";
   var BROKER_ERRORS = { network: 1, disconnected: 1, "server-error": 1, "socket-error": 1, "socket-closed": 1 };
   function p2pAvailable() { return typeof window.Peer === "function"; }
   var p2pApi = {
@@ -1928,10 +2331,11 @@ button.small.alt { padding: 6px 7px; }
 
     var oldP = position;
     position = wrapPos(position + dt * speed, trackLength);
-    var dx = dt * 2 * sp * steerAmt;
-    if (left) playerX -= dx;
-    if (right) playerX += dx;
-    playerX -= dx * sp * playerSeg.curve * centrifugal * (THEME.slide || 1) * DIFFS[runDf].pull;
+    var dx = dt * 2 * sp * steerAmt / (THEME.width || 1), side = (right ? dx : 0) - (left ? dx : 0);
+    side -= dx * sp * playerSeg.curve * centrifugal * (THEME.slide || 1) * DIFFS[runDf].pull;
+    if (playerSeg.wind) side += dt * WIND * playerSeg.wind * Math.min(1, sp) * DIFFS[runDf].pull;
+    if (THEME.slick && dt > 0) { slideV += (side / dt - slideV) * Math.min(1, dt * THEME.slick); side = slideV * dt; } // the car answers late and keeps sliding
+    playerX += side;
     steerVis += ((left ? -steerAmt : right ? steerAmt : 0) - steerVis) * Math.min(1, dt * 9);
 
     nitroOn = !!(nit && nitro > 0.02 && speed > maxSpeed * 0.15 && state === "race");
@@ -1947,6 +2351,18 @@ button.small.alt { padding: 6px 7px; }
     var off = playerX < -1 || playerX > 1;
     if (off && speed > offLimit) { speed += offDecel * dt; shake = Math.max(shake, 0.18); }
     if (speed > curMax) speed = Math.max(curMax, speed + decel * 2 * dt);
+    var mud = playerSeg.mud;
+    if (mud && speed > maxSpeed * 0.5 && overlap(playerX, CAR_W, mud[0], mud[1] * 2, 0.8)) { speed -= maxSpeed * 1.1 * dt; shake = Math.max(shake, 0.25); }
+
+    // speed bumps and potholes: check every segment since the last frame, so none can be skipped at speed
+    for (var bi = findSeg(oldP + playerZ).index; bi !== playerSeg.index; ) {
+      bi = (bi + 1) % segments.length;
+      (segments[bi].bumps || []).forEach(function (b) {
+        if (speed < maxSpeed * 0.3 || !overlap(playerX, CAR_W, b.x, b.w * 2, 0.8)) return;
+        speed *= b.hole ? 0.86 : 0.9; hop = 1; shake = Math.max(shake, 0.5); blip(110, 0.12, "triangle", 0.12);
+      });
+    }
+    hop = Math.max(0, hop - dt * 3.5);
 
     // scenery hits
     if (off && state === "race") {
@@ -1980,7 +2396,7 @@ button.small.alt { padding: 6px 7px; }
         toast("CRASH!" + (DIFFS[runDf].crash ? " -" + DIFFS[runDf].crash + "s" : ""));
       } else if (c.prevRel > 0 && rel <= 0 && c.prevRel < segL * 3 && state === "race") {
         score += 250;
-        var gap = Math.abs(playerX - c.offset), spd2 = speed / maxSpeed;
+        var gap = Math.abs(playerX - c.offset) * 0.4 / CAR_W, spd2 = speed / maxSpeed;
         if (gap < 0.62 && spd2 > 0.45) {
           // near miss: the closer and faster, the bigger the bonus; chaining within 3s stacks a multiplier
           nmCombo = nmTimer > 0 ? nmCombo + 1 : 1; nmTimer = 3; nmCount++;
@@ -2006,9 +2422,9 @@ button.small.alt { padding: 6px 7px; }
         if (crossed) {
           gateArmed[i] = false;
           cps++;
-          var bonus = Math.round(Math.max(9, 18 - cps) * THEME.scale * DIFFS[runDf].bonus);
-          timeLeft += bonus; score += 1000;
-          toast("CHECKPOINT +" + bonus + "s");
+          var bonus = Math.round(Math.max(9, 18 - cps * (THEME.pace || 1)) * THEME.scale * DIFFS[runDf].bonus);
+          timeLeft += bonus; score += THEME.oval ? 400 : 1000;
+          toast((THEME.oval ? "LAP " + cps + " DONE +" : "CHECKPOINT +") + bonus + "s");
           blip(660, 0.1, "square", 0.07); setTimeout(function () { blip(990, 0.18, "square", 0.07); }, 110);
         }
       }
@@ -2040,7 +2456,7 @@ button.small.alt { padding: 6px 7px; }
   }
 
   /* ---------- background art ---------- */
-  var skyGrad = null, mtn = [];
+  var skyGrad = null, mtn = [], murk = 4.5; // murk: how quickly the road fades into the distance
   function makeMountains(seed, color, base, amp) {
     var t = document.createElement("canvas"); t.width = 1024; t.height = 128;
     var g = t.getContext("2d"); g.fillStyle = color;
@@ -2048,7 +2464,13 @@ button.small.alt { padding: 6px 7px; }
       var a = x / 1024 * Math.PI * 2;
       var h = base + amp * Math.abs(Math.sin(a * 3 + seed)) + amp * 0.6 * Math.abs(Math.sin(a * 7 + seed * 2)) + amp * 0.25 * Math.sin(a * 19 + seed * 3);
       if (THEME.rolling) h = base + amp * (0.5 + 0.5 * Math.sin(a * 2 + seed)) + amp * 0.5 * (0.5 + 0.5 * Math.sin(a * 5 + seed * 2));
+      if (THEME.skyline && THEME.skyline[seed > 2 ? 1 : 0]) h = base + amp * 1.5 * Math.pow(mrng(Math.floor(x / 16) * 31 + Math.floor(seed * 10))(), 1.6);
       g.fillRect(x, 128 - h, 1, h);
+      if (THEME.moon && THEME.skyline && x % 4 === 1) { // lit windows
+        g.fillStyle = x % 3 ? "#ffd88a" : "#ff7ad0";
+        for (var wy = 128 - h + 4; wy < 126; wy += 5) if (Math.random() < 0.3) g.fillRect(x, Math.floor(wy), 1, 2);
+        g.fillStyle = color;
+      }
     }
     return t;
   }
@@ -2119,6 +2541,9 @@ button.small.alt { padding: 6px 7px; }
         ctx.beginPath(); ctx.ellipse(ccx + cs * 1.2, ccy + cs * 0.25, cs * 1.4, cs * 0.55, 0, 0, 7); ctx.fill();
       }
     }
+    var bolt = THEME.storm ? strike() : null;
+    if (bolt) drawBolt(bolt);
+    murk = bolt ? lerp(THEME.murk, 3.5, bolt.power) : 4.5;
     // mountains
     var offs = [bgA, bgB];
     for (var l = 0; l < 2; l++) {
@@ -2126,6 +2551,7 @@ button.small.alt { padding: 6px 7px; }
       for (var x = x0; x < W; x += tw) ctx.drawImage(mtn[l], x, hz - mh + 1, tw, mh);
     }
     ctx.fillStyle = THEME.ground; ctx.fillRect(0, hz, W, H - hz);
+    if (THEME.scenery === "bridge") drawBay(hz);
   }
 
   /* ---------- drawing ---------- */
@@ -2147,11 +2573,35 @@ button.small.alt { padding: 6px 7px; }
     var l1 = w1 / Math.max(32, 8 * lanes), l2 = w2 / Math.max(32, 8 * lanes);
     if (THEME.cave) caveFloor(seg);
     else if (THEME.water) waterBand(seg);
+    else if (THEME.scenery === "bridge") poly(x1 - w1 * 1.2, y1, x1 + w1 * 1.2, y1, x2 + w2 * 1.2, y2, x2 - w2 * 1.2, y2, seg.dark ? "#8f8a86" : "#99948f"); // the deck; water shows either side
     else { ctx.fillStyle = grassColor(seg); ctx.fillRect(0, y2, W, y1 - y2); }
     poly(x1 - w1 - r1, y1, x1 - w1, y1, x2 - w2, y2, x2 - w2 - r2, y2, THEME.rumble[seg.dark ? 1 : 0]);
     poly(x1 + w1 + r1, y1, x1 + w1, y1, x2 + w2, y2, x2 + w2 + r2, y2, THEME.rumble[seg.dark ? 1 : 0]);
     poly(x1 - w1, y1, x1 + w1, y1, x2 + w2, y2, x2 - w2, y2, roadColor(seg));
-    if (!seg.dark) {
+    if (seg.mud) {
+      var m1 = x1 + seg.mud[0] * w1, m2 = x2 + seg.mud[0] * w2, mw1 = seg.mud[1], mw2 = seg.mud[2];
+      poly(m1 - mw1 * w1, y1, m1 + mw1 * w1, y1, m2 + mw2 * w2, y2, m2 - mw2 * w2, y2, "#2a1a0e");
+      poly(m1 - mw1 * w1 * 0.6, y1, m1 + mw1 * w1 * 0.5, y1, m2 + mw2 * w2 * 0.5, y2, m2 - mw2 * w2 * 0.6, y2, seg.dark ? "#4a2f18" : "#543720");
+    }
+    if (seg.bumps) seg.bumps.forEach(function (b) {
+      var a1 = x1 + (b.x - b.w) * w1, a2 = x1 + (b.x + b.w) * w1, b1 = x2 + (b.x - b.w) * w2, b2 = x2 + (b.x + b.w) * w2, k;
+      if (b.hole) {
+        var hy = (y1 + y2) / 2, hr = (y1 - y2) * 0.5, hx = (a1 + b1 + a2 + b2) / 4;
+        ctx.fillStyle = "#8b8890"; ctx.beginPath(); ctx.ellipse(hx, hy, (a2 - a1) * 0.52, Math.max(0.5, hr), 0, 0, 7); ctx.fill();
+        ctx.fillStyle = "#1c1a20"; ctx.beginPath(); ctx.ellipse(hx, hy, (a2 - a1) * 0.42, Math.max(0.5, hr * 0.7), 0, 0, 7); ctx.fill();
+        return;
+      }
+      // a raised hump with a striped front, so it can be read from far away
+      var up = Math.max(1.5, seg.p1.screen.scale * 150 * H / 2);
+      poly(a1, y1 - up, a2, y1 - up, b2, y2 - up, b1, y2 - up, "#d9a81e");
+      for (k = 0; k < 6; k++) poly(lerp(a1, a2, k / 6), y1, lerp(a1, a2, (k + 1) / 6), y1, lerp(a1, a2, (k + 1) / 6), y1 - up, lerp(a1, a2, k / 6), y1 - up, k % 2 ? "#26242c" : "#ffd23d");
+    });
+    if (THEME.oval && (seg.index === gates[0] || seg.index === gates[0] + 1)) {
+      for (var q = 0; q < 12; q++) if ((q + seg.index) % 2) {
+        var qa = q / 6 - 1, qb = qa + 1 / 6;
+        poly(x1 + qa * w1, y1, x1 + qb * w1, y1, x2 + qb * w2, y2, x2 + qa * w2, y2, "#ffffff");
+      }
+    } else if (!seg.dark) {
       var lw1 = w1 * 2 / lanes, lw2 = w2 * 2 / lanes, lx1 = x1 - w1 + lw1, lx2 = x2 - w2 + lw2;
       for (var l = 1; l < lanes; l++, lx1 += lw1, lx2 += lw2)
         poly(lx1 - l1 / 2, y1, lx1 + l1 / 2, y1, lx2 + l2 / 2, y2, lx2 - l2 / 2, y2, "#f4f4ee");
@@ -2307,7 +2757,7 @@ button.small.alt { padding: 6px 7px; }
     for (var i = 0; i < n; i++) if (i % 2 === 0) ctx.fillRect(wL + i * cw, y - gh, cw, bh / 2); else ctx.fillRect(wL + i * cw, y - gh + bh / 2, cw, bh / 2);
     if (bh > 14) {
       ctx.fillStyle = "#fff4e0"; ctx.font = Math.floor(bh * 0.5) + "px 'Press Start 2P', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText("CHECKPOINT", p.x, y - gh + bh + bh * 0.55);
+      ctx.fillText(THEME.oval ? "FINISH LINE" : "CHECKPOINT", p.x, y - gh + bh + bh * 0.55);
     }
   }
   function clipped(clipY, y, fn) {
@@ -2329,7 +2779,7 @@ button.small.alt { padding: 6px 7px; }
     for (n = 0; n < drawDist; n++) {
       seg = segments[(baseSeg.index + n) % segments.length];
       seg.looped = seg.index < baseSeg.index;
-      var d = n / drawDist; seg.fog = 1 / Math.pow(Math.E, d * d * 4.5);
+      var d = n / drawDist; seg.fog = 1 / Math.pow(Math.E, d * d * murk);
       project(seg.p1, playerX * roadW - x, playerY + camH, position - (seg.looped ? trackLength : 0), cd);
       project(seg.p2, playerX * roadW - x - dxs, playerY + camH, position - (seg.looped ? trackLength : 0), cd);
       x += dxs; dxs += seg.curve;
@@ -2345,6 +2795,7 @@ button.small.alt { padding: 6px 7px; }
       seg = segments[(baseSeg.index + n) % segments.length];
       if (seg.p1.camera.z <= cd) continue;
       if (THEME.cave) (function (sg) { clipped(sg.clip, sg.p1.screen.y, function () { caveWalls(sg); }); })(seg);
+      else if (SIDES[THEME.scenery]) (function (sg) { clipped(sg.clip, sg.p1.screen.y, function () { SIDES[THEME.scenery](sg); }); })(seg);
       var al = 0.3 + 0.7 * seg.fog;
       ctx.globalAlpha = al;
       var s1 = seg.p1.screen, s2 = seg.p2.screen;
@@ -2354,7 +2805,7 @@ button.small.alt { padding: 6px 7px; }
         if (pw < 1 || px < -pw * 2 || px > W + pw * 2) continue;
         (function (pr, px, py, pw, cy) {
           clipped(seg.clip, py, function () {
-            if (pr.t === "pine") drawPine(px, py, pw); else if (pr.t === "cactus") drawCactus(px, py, pw); else if (pr.t === "rock") drawRock(px, py, pw); else if (pr.t === "spire") drawSpire(px, py, pw); else if (pr.t === "crystal") { drawCrystal(px, py, pw, pr.v); if (THEME.cave) glows.push({ t: "crystal", x: px, y: py - pw * 0.8, r: Math.min(pw * 1.0, H * 0.16), hue: pr.v, a: al * 0.5 }); } else if (pr.t === "stalactite") drawStalactite(px, cy, pw); else if (pr.t === "palm") drawPalm(px, py, pw); else if (pr.t === "umbrella") drawUmbrella(px, py, pw, pr.v); else if (pr.t === "hut") drawHut(px, py, pw); else if (pr.t === "oak") drawOak(px, py, pw); else if (pr.t === "bale") drawBale(px, py, pw); else if (pr.t === "wheat") drawWheat(px, py, pw); else if (pr.t === "house") drawHouse(px, py, pw, pr.v); else if (pr.t === "lamp") drawLamp(px, py, pw); else drawSign(px, py, pw, pr.v);
+            if (pr.t === "pine") drawPine(px, py, pw); else if (pr.t === "cactus") drawCactus(px, py, pw); else if (pr.t === "rock") drawRock(px, py, pw); else if (pr.t === "spire") drawSpire(px, py, pw); else if (pr.t === "crystal") { drawCrystal(px, py, pw, pr.v); if (THEME.cave) glows.push({ t: "crystal", x: px, y: py - pw * 0.8, r: Math.min(pw * 1.0, H * 0.16), hue: pr.v, a: al * 0.5 }); } else if (pr.t === "stalactite") drawStalactite(px, cy, pw); else if (pr.t === "palm") drawPalm(px, py, pw); else if (pr.t === "umbrella") drawUmbrella(px, py, pw, pr.v); else if (pr.t === "hut") drawHut(px, py, pw); else if (pr.t === "oak") drawOak(px, py, pw); else if (pr.t === "bale") drawBale(px, py, pw); else if (pr.t === "wheat") drawWheat(px, py, pw); else if (pr.t === "house") drawHouse(px, py, pw, pr.v); else if (pr.t === "lamp") drawLamp(px, py, pw); else if (PROPS[pr.t]) PROPS[pr.t](px, py, pw, pr.v, pr.o); else drawSign(px, py, pw, pr.v);
           });
         })(pr, px, py, pw, py - sc * CAVE_CEIL * H / 2);
       }
@@ -2364,6 +2815,7 @@ button.small.alt { padding: 6px 7px; }
         var cx = lerp(s1.x, s2.x, pct) + cs * car.offset * roadW * W / 2, cy = lerp(s1.y, s2.y, pct);
         var cw = cs * CAR_W * roadW * W / 2;
         if (cw < 1.5) continue;
+        if (THEME.scenery === "hood" && car.body % 3 === 0) cy -= cw * 0.14 * Math.abs(Math.sin(performance.now() / 170 + car.body)); // lowriders bounce
         (function (cx, cy, cw, car) { clipped(seg.clip, cy, function () { drawCar(cx, cy, cw, car.col, { brake: false, body: car.body }); if (THEME.cave && cy <= seg.clip) pushTail(cx, cy, cw, al); }); })(cx, cy, cw, car);
       }
       var gh = ghostsBySeg[seg.index];
@@ -2403,7 +2855,7 @@ button.small.alt { padding: 6px 7px; }
     // player
     var pwid = Math.min(W * 0.26, H * 0.62);
     var destY = H / 2 - (cd / playerZ * lerp(playerSeg.p1.camera.y !== undefined ? playerSeg.p1.camera.y : 0, playerSeg.p2.camera.y !== undefined ? playerSeg.p2.camera.y : 0, playerPct) * H / 2);
-    destY = Math.min(destY, H) - H * 0.035 + bounce;
+    destY = Math.min(destY, H) - H * 0.035 + bounce - Math.sin(hop * Math.PI) * H * 0.05;
     var me = carLook(watched());
     drawCar(W / 2, destY, pwid, me.col, { body: me.body, sp: me.sp, player: true, tilt: steerVis * 0.07, brake: braking_ || (state === "over" && !watching), flame: boost });
     if (THEME.cave) {
@@ -2412,6 +2864,7 @@ button.small.alt { padding: 6px 7px; }
     }
     if (THEME.fx) drawFX();
     if (THEME.rain) drawRain();
+    if (THEME.wind) drawWind(playerSeg.wind || 0);
     ctx.restore();
 
     if (flash > 0) { ctx.fillStyle = "rgba(255,255,255," + (flash * 0.45).toFixed(2) + ")"; ctx.fillRect(0, 0, W, H); }

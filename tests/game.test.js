@@ -255,6 +255,45 @@ test("solo results show laps and total score", async (t) => {
   assert.deepEqual(errors, []);
 });
 
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: a friend can start a race on the last track in the list`, async (t) => {
+    const { page, errors } = await joinFriend(t, role);
+    const last = await page.evaluate(async () => {
+      const html = await (await fetch(location.href)).text(), more = window.friend.more;
+      const tk = html.match(/^      name: "/gm).length - 1;
+      Object.assign(more, { st: "ready", go: 12345, ga: Date.now() + 3000, tk, tf: 0, sd: 0, df: 1, wx: 1, ly: 0, ls: 7, ts: Date.now(), j: 1 });
+      return tk;
+    });
+    await page.clock.runFor(1000);
+    const me = await page.evaluate(() => window.friend.player);
+    assert.deepEqual([me.st, me.rk, me.rl], ["ready", last, 7], "same track and same road as the friend");
+    assert.deepEqual(errors, []);
+  });
+}
+
+test("Speedway laps are short, and each one adds time", async (t) => {
+  const { page, errors } = await joinFriend(t, "host"); // in a lobby the page reports its lane, so the test can steer
+  await page.click("#lpick");
+  await page.click('#opts button:has-text("SPEEDWAY")');
+  await page.click('#opts button:text-is("SET TRACK")');
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.keyboard.down("ArrowUp");
+  let before = await hudNumber(page, "time"), gained = false, steps = 0;
+  while (steps++ < 80 && !gained) {
+    const { x } = await page.evaluate(() => window.friend.player);
+    await page.keyboard[x > 0 ? "down" : "up"]("ArrowLeft");
+    await page.clock.runFor(200);
+    const now = await hudNumber(page, "time");
+    gained = now > before; before = now;
+  }
+  assert.ok(gained, "a lap from a standing start should take under 16 seconds");
+  await page.clock.runFor(500); // the finish line stands just before the point where the lap count goes up
+  assert.equal(await page.textContent("#lap"), "LAP 2");
+  assert.equal(await hudNumber(page, "cp"), 1, "one finish line per lap");
+  assert.deepEqual(errors, []);
+});
+
 /* ---------- rules, reports and blocks ---------- */
 test("the lobby rules are shown until they are accepted", async (t) => {
   const { page } = await openGame(t);

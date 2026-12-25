@@ -4,13 +4,13 @@
 
 **App name** (30 characters at most): Redline Coast
 
-**Short description** (80 at most): Retro arcade racing: 9 tracks, wild weather, near misses and friend lobbies.
+**Short description** (80 at most): Retro arcade racing: 15 tracks, wild weather, near misses and friend lobbies.
 
 **Full description:**
 
 Floor it down the coast. Redline Coast is a pixel-art arcade racer about beating the clock, threading traffic and saving your nitro for the right straight.
 
-- 9 tracks, from a sunset shoreline to a rainbow road in space
+- 15 tracks, from a sunset shoreline to a rainbow road in space, each with its own feel
 - A new random road every race, or a set track to master
 - Sunny, cloudy and rainy skies
 - 3 difficulties and 5 traffic levels
