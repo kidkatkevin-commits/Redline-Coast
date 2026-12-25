@@ -342,7 +342,7 @@ button.small.alt { padding: 6px 7px; }
     },
     // The maps below change how you drive. cars: how much traffic, against the other tracks. wall: how far out you can go.
     {
-      name: "NEON CITY", tag: "HARD", info: "Right-angle corners and heavy traffic. Brake before you turn.", scale: 0.95, cars: 1.5, wall: 1.45, stars: true, moon: true, skyline: [1, 1],
+      name: "NEON CITY", tag: "HARD", info: "Right-angle corners and heavy traffic. Brake before you turn.", scale: 0.95, cars: 1.5, wall: 1.45, hardWall: true, stars: true, moon: true, skyline: [1, 1],
       sky: ["#07041c", "#1c0b4a", "#5a1670", "#c22f8a"], fog: "#4a1a66", sun: ["#ffe6fb", "#ff9ade"], glow: "255,120,220",
       mtn: ["#2a1258", "#160a36"], ground: "#120d26", grass: ["#2b2544", "#241f3b"], road: ["#3a3850", "#343248"],
       rumble: ["#ff3dae", "#3de1ff"], tree: ["#167650", "#1f9163"], rock: ["#3a3558", "#262240"], scenery: "city",
@@ -1310,6 +1310,9 @@ button.small.alt { padding: 6px 7px; }
       if (wm === 1 || wm === 2) hi = wm === 2 ? 1.3 : 2.3;
     }
     if (playerX < -lo || playerX > hi) slideV = 0;
+    if (THEME.hardWall && (playerX < -lo || playerX > hi) && speed > maxSpeed * 0.5 && state === "race") { // too fast into the buildings
+      playerX = clamp(playerX, -lo + 0.3, hi - 0.3); speed = maxSpeed * 0.3; crash(1);
+    }
     if (playerX < -lo) { playerX = -lo; speed *= Math.max(0, 1 - 1.5 * dt); shake = Math.max(shake, 0.3); }
     if (playerX > hi) { playerX = hi; speed *= Math.max(0, 1 - 1.5 * dt); shake = Math.max(shake, 0.3); }
   }
