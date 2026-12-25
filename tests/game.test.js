@@ -1,0 +1,132 @@
+"use strict";
+// Runs index.html in headless Chromium. Time is simulated, so results do not depend on how fast the machine is.
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+const GAME = path.join(__dirname, "..", "index.html");
+const FAKE_PEER = path.join(__dirname, "fake-peer.js");
+const URL = "http://redline.test/";
+const COUNTDOWN_MS = 4500;
+
+let browser;
+before(async () => { browser = await chromium.launch(); });
+after(async () => { if (browser) await browser.close(); });
+
+async function openGame(t, cfg) {
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.stack || String(e)));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.route("**/*", (route) => {
+    const url = route.request().url();
+    if (url === URL) return route.fulfill({ path: GAME });
+    if (url.includes("peerjs")) return route.fulfill({ path: FAKE_PEER });
+    return route.fulfill({ status: 204 }); // web fonts and anything else: stay offline
+  });
+  if (cfg) await page.addInitScript((c) => localStorage.setItem("redline-cfg", JSON.stringify(c)), cfg);
+  await page.clock.install();
+  await page.goto(URL);
+  await page.clock.runFor(1000); // the lobby becomes available shortly after load
+  return { page, errors };
+}
+
+const hudNumber = async (page, id) => Number(await page.textContent("#" + id));
+
+/* ---------- page and races ---------- */
+test("the page loads and shows the menu without script errors", async (t) => {
+  const { page, errors } = await openGame(t);
+  assert.ok(await page.isVisible("#go"), "the start button should be visible");
+  assert.deepEqual(errors, []);
+});
+
+test("a race starts and drives on every track without script errors", async (t) => {
+  const { page, errors } = await openGame(t);
+  const trackButtons = page.locator("#opts .optrow").first().locator("button");
+  const tracks = await trackButtons.allTextContents();
+  assert.ok(tracks.length > 0, "the menu should list tracks");
+  for (let i = 0; i < tracks.length; i++) {
+    await trackButtons.nth(i).click();
+    await page.click("#go");
+    await page.clock.runFor(COUNTDOWN_MS);
+    assert.ok(await page.isHidden("#overlay"), `${tracks[i]}: the menu should close for the race`);
+    const timeAtStart = await hudNumber(page, "time");
+    await page.keyboard.down("ArrowUp");
+    await page.clock.runFor(2000);
+    assert.ok(await hudNumber(page, "kmh") > 0, `${tracks[i]}: the car should move under throttle`);
+    assert.ok(await hudNumber(page, "time") < timeAtStart, `${tracks[i]}: the race clock should run down`);
+    await page.keyboard.up("ArrowUp");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    assert.ok(await page.isVisible("#go"), `${tracks[i]}: pressing Esc twice should return to the menu`);
+    assert.deepEqual(errors, [], tracks[i]);
+  }
+});
+
+/* ---------- two-player lobby ---------- */
+// The player stays parked, so the player's car only ever changes lane when the friend bumps it.
+async function raceWithFriend(t, role, mode, friend) {
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0 }); // first track, no traffic
+  await page.click("#lobbybtn");
+  if (role === "host") {
+    await page.click("#lnew");
+  } else {
+    await page.fill("#pcode", "1234");
+    await page.click("#ljoin");
+  }
+  await page.clock.runFor(500);
+  assert.match(await page.textContent("#lb"), /FRIEND/, "the friend should be listed in the lobby");
+  await page.click(`#opts button:text-is("${mode}")`);
+  await page.evaluate((f) => Object.assign(window.friend, f), friend);
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS + 2000);
+  assert.deepEqual(errors, []);
+  const player = await page.evaluate(() => window.friend.player);
+  assert.equal(player.st, "racing", "the player should be racing");
+  return { page, player };
+}
+
+// The friend's car is bright green, a color nothing else on the first track uses.
+function friendPixels(page) {
+  return page.evaluate(() => {
+    const cv = document.getElementById("c");
+    const d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 90 && d[i + 1] > 150 && d[i + 2] < 90) n++;
+    return n;
+  });
+}
+
+// Both roles matter: the game builds its list of players differently for the host and for a guest.
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}, ghost mode: a friend ahead is visible`, async (t) => {
+    const { page } = await raceWithFriend(t, role, "GHOST", { gap: 1500, x: 0.5, v: 600 });
+    assert.ok(await friendPixels(page) > 20, "the friend's car should be drawn on the road");
+    await page.evaluate(() => { window.friend.gap = -3000; });
+    await page.clock.runFor(500);
+    assert.equal(await friendPixels(page), 0, "a friend behind the player should not be drawn");
+  });
+
+  test(`lobby as ${role}, ghost mode: a friend in the same spot does not collide`, async (t) => {
+    const { player } = await raceWithFriend(t, role, "GHOST", { gap: 0, x: 0.1, v: 600 });
+    assert.equal(player.x, 0, "the player's car should not be pushed");
+  });
+
+  test(`lobby as ${role}, solid mode: a friend in the same spot collides`, async (t) => {
+    const { player } = await raceWithFriend(t, role, "SOLID", { gap: 0, x: 0.1, v: 600 });
+    assert.ok(player.x < 0, `the player's car should be pushed left, away from the friend (x is ${player.x})`);
+  });
+
+  for (const [where, friend] of [
+    ["far ahead", { gap: 1500, x: 0.1, v: 600 }],
+    ["far behind", { gap: -1500, x: 0.1, v: 600 }],
+    ["alongside in another lane", { gap: 0, x: 0.8, v: 600 }]
+  ]) {
+    test(`lobby as ${role}, solid mode: a friend ${where} does not collide`, async (t) => {
+      const { player } = await raceWithFriend(t, role, "SOLID", friend);
+      assert.equal(player.x, 0, "the player's car should not be pushed");
+    });
+  }
+}
