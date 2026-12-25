@@ -54,6 +54,9 @@ abstract class PackGame extends DefaultTask {
         swap(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com">\n/, "")
         swap(/<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com[^"]*">/, '<link rel="stylesheet" href="fonts/fonts.css">')
         swap(/<script src="https:\/\/unpkg\.com\/peerjs[^"]*"><\/script>/, '<script src="lib/peerjs.min.js"></script>')
+        // Some devices report a mouse even when they have a touch screen, so the app always shows the touch controls.
+        if (!html.contains("(pointer: coarse)")) throw new GradleException("index.html no longer has its touch controls rule")
+        html = html.replace("(pointer: coarse)", "all")
         def left = html.findAll(/<(?:script|link)[^>]*https?:[^>]*>/)
         if (left) throw new GradleException("index.html still loads from the web: ${left}")
         outputDir.file("index.html").get().asFile.setText(html, "UTF-8")
