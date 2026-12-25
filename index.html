@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style><title>Redline Coast</title></head><body>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@1,700&family=Press+Start+2P&display=swap">
 <style>
 /* Layout: full-bleed pixel canvas, HUD pinned to the corners, one centered overlay for title / game over. */
 :root {
@@ -182,6 +181,7 @@ button.small.alt { padding: 6px 7px; }
 #quit:active { transform: translate(2px, 2px); }
 #quit.arm { background: var(--hot); color: #fff; }
 #overlay:not([hidden]) ~ #quit { display: none; }
+.paused #peek, .paused #lbbtn { display: none; }
 #overlay.peeked { opacity: 0; pointer-events: none; }
 
 #touch { position: absolute; left: 0; right: 0; bottom: 0; display: none; justify-content: space-between; align-items: flex-end; padding: 0 max(12px, env(safe-area-inset-right, 0px)) max(14px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); pointer-events: none; }
@@ -200,6 +200,18 @@ button.small.alt { padding: 6px 7px; }
   #touch { display: flex; }
   .hud-bot { margin-bottom: clamp(76px, 20vw, 108px); }
   .keys.desk { display: none; }
+}
+/* Touch screens: text you can read and controls a finger can hit. */
+@media (pointer: coarse) {
+  .lbl, .card p, .optlbl, .optinfo, .trackinfo, .msgline, .field, .lrow, .lrow .stt, .lbhint, .hex, #touch .tb.sm { font-size: 10px; }
+  .lvl .optrow button, .gwrap .optrow button, button.small { min-height: 40px; min-width: 40px; font-size: 10px; }
+  .optrow.tiles button { font-size: 9px; }
+  .gwrap .sl input { height: 36px; }
+  .gwrap .sw button, #ncol { width: 38px; height: 38px; }
+  .field input[type=text], .gwrap .field input[type=text] { min-height: 40px; font-size: 16px; } /* below 16px iPhones zoom in */
+  #snd, #peek, #lbbtn, #quit { width: 40px; height: 40px; }
+  #lbbtn { right: calc(max(14px, env(safe-area-inset-right, 0px)) + 48px); }
+  .hud-top { padding-top: 48px; }
 }
 @keyframes blink { 50% { opacity: 0.25; } }
 @keyframes pop { 0% { opacity: 0; transform: scale(1.5); } 12% { opacity: 1; transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
@@ -241,7 +253,6 @@ button.small.alt { padding: 6px 7px; }
   <button id="peek" type="button" aria-label="Hide or show menu" title="Hide menu to watch the drive">&#10005;</button>
 </div>
 
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 (function () {
   "use strict";
@@ -785,7 +796,7 @@ button.small.alt { padding: 6px 7px; }
     if (!ac || !eng) return;
     var t = ac.currentTime, sp = clamp(speed / maxSpeed, 0, 1.4);
     eng.frequency.setTargetAtTime(38 + sp * 120 + (nitroOn ? 28 : 0), t, 0.06);
-    engG.gain.setTargetAtTime(muted || state === "title" ? 0 : (state === "over" ? 0.004 : 0.013), t, 0.08);
+    engG.gain.setTargetAtTime(muted || paused || state === "title" ? 0 : (state === "over" ? 0.004 : 0.013), t, 0.08);
     if (musicG) musicG.gain.setTargetAtTime(muted ? 0 : (state === "race" || state === "count" ? 0.5 : 0.42), t, 0.1);
   }
 
@@ -813,7 +824,8 @@ button.small.alt { padding: 6px 7px; }
   /* ---------- overlay ---------- */
   var overlay = $("overlay"), card = $("card");
   function showTitle() {
-    if (state === "race") awardXp(); // a race you quit still counts
+    if (state === "race") { awardXp(); saveBest(); } // a race you quit still counts
+    paused = false; resumeT = 0; $("stage").classList.remove("paused");
     stopWatch();
     state = "title"; nitroOn = false; boost = 0; braking_ = false; shake = 0;
     if (lobby) setStatus("menu");
@@ -1645,10 +1657,14 @@ button.small.alt { padding: 6px 7px; }
   $("wnext").addEventListener("click", function () { this.blur(); watchNext(1); });
   $("wres").addEventListener("click", function () { this.blur(); showOver(); });
 
-  function finishRun() {
+  function saveBest() {
     var f = Math.floor(score);
     best = readBest(); newBest = f > best;
     if (newBest) { best = f; try { localStorage.setItem(runKey(), String(best)); } catch (e) {} }
+  }
+  function finishRun() {
+    var f = Math.floor(score);
+    saveBest();
     if (f > lobbyBest) lobbyBest = f;
     awardXp();
     setStatus("done");
@@ -2104,6 +2120,7 @@ button.small.alt { padding: 6px 7px; }
   function resize() {
     var r = cv.getBoundingClientRect();
     H = 360; W = clamp(Math.round(H * r.width / Math.max(1, r.height)), 300, 900);
+    if (W === 300 && r.width) H = Math.min(720, Math.round(W * r.height / r.width)); // upright phones: a taller picture, not a stretched one
     cv.width = W; cv.height = H; maskCv.width = W; maskCv.height = H; ctx.imageSmoothingEnabled = false; buildArt();
   }
 
@@ -2454,6 +2471,41 @@ button.small.alt { padding: 6px 7px; }
   /* ---------- input ---------- */
   var BLOCK = { ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, Space: 1 };
   var quitArmT = -1e9;
+
+  /* ---------- pause (solo only, a lobby race runs on for everyone) ---------- */
+  var paused = false, resumeT = 0;
+  function pauseGame() {
+    if (lobby || paused || (state !== "race" && state !== "count")) return;
+    paused = true; resumeT = 0; shake = 0; keys = {}; touch.l = touch.r = touch.b = touch.n = false;
+    $("stage").classList.add("paused"); msgEl.className = "";
+    card.innerHTML = '<h1>PAUSED</h1><div class="btns"><button id="presume" type="button">Resume</button><button id="pquit" class="alt" type="button">Quit race</button></div>';
+    view = "pause"; overlay.hidden = false;
+    $("presume").addEventListener("click", resumeGame);
+    $("pquit").addEventListener("click", showTitle);
+    $("presume").focus();
+  }
+  function resumeGame() {
+    if (!paused) return;
+    if (document.activeElement) document.activeElement.blur();
+    paused = false; overlay.hidden = true; view = "race"; $("stage").classList.remove("paused");
+    if (state === "count") { msgEl.className = "count"; return; }
+    resumeT = 3; msgEl.className = "count"; msgEl.textContent = "3";
+  }
+  // A short count before the car moves again. Returns whether the race is standing still.
+  function holdRace(dt) {
+    if (paused) return true;
+    if (resumeT <= 0) return false;
+    resumeT -= dt;
+    if (resumeT <= 0) toast("GO!"); else msgEl.textContent = String(Math.ceil(resumeT));
+    return true;
+  }
+  document.addEventListener("visibilitychange", function () { if (document.hidden) pauseGame(); });
+  // The corner button pauses alone and quits in a lobby.
+  function syncQuit() {
+    var solo = !lobby, b = $("quit"), t = solo ? "Pause (Esc or P)" : "Quit to menu (Esc)";
+    if (b.title === t) return;
+    b.title = t; b.setAttribute("aria-label", solo ? "Pause" : "Quit to menu"); b.textContent = solo ? "II" : "\u23FB";
+  }
   function quitLevel() {
     var now = performance.now();
     if (now - quitArmT < 2500) { quitArmT = -1e9; $("quit").classList.remove("arm"); msgEl.className = ""; showTitle(); return; }
@@ -2467,6 +2519,7 @@ button.small.alt { padding: 6px 7px; }
       else if (view === "players") showLobby();
       else if (view !== "menu") showTitle();
     } else if (watching) showOver();
+    else if (!lobby && (state === "race" || state === "count")) pauseGame();
     else quitLevel();
   }
   // Called by the Android back button. Returns false on the title screen, where back should leave the app.
@@ -2474,10 +2527,11 @@ button.small.alt { padding: 6px 7px; }
     if (!overlay.hidden && view === "menu" && !overlay.classList.contains("peeked")) return false;
     escPress(); return true;
   };
-  $("quit").addEventListener("click", function () { this.blur(); quitLevel(); });
+  $("quit").addEventListener("click", function () { this.blur(); escPress(); });
   window.addEventListener("keydown", function (e) {
     if (e.code === "Escape") { if (!e.repeat) escPress(); return; }
     var tg = e.target && e.target.tagName;
+    if (e.code === "KeyP" && tg !== "INPUT" && !e.repeat) { if (paused) { resumeGame(); return; } if (overlay.hidden) pauseGame(); }
     if (tg === "INPUT" || tg === "TEXTAREA" || (tg === "BUTTON" && !overlay.hidden)) return;
     if (BLOCK[e.code]) e.preventDefault();
     if (!overlay.hidden && view === "levels" && e.code === "Enter") { startGame(); return; }
@@ -2515,6 +2569,7 @@ button.small.alt { padding: 6px 7px; }
     if (anyPress) initAudio();
     if (!overlay.hidden && !overlay.classList.contains("peeked")) {
       var ok = (now.a && !padPrev.a) || (now.start && !padPrev.start), no = now.b && !padPrev.b;
+      if (view === "pause") { if (ok || no) resumeGame(); padPrev = now; return; }
       if (view === "levels") {
         if (ok) startGame(); else if (no) levelsBack();
         else if (now.r && !padPrev.r) setCfg({ tk: (cfg.tk + 1) % TRACKS.length });
@@ -2523,6 +2578,7 @@ button.small.alt { padding: 6px 7px; }
       else if (ok && state === "over" && view === "over") startGame();
       else if (no && state === "over" && view === "over") showTitle();
     }
+    if (overlay.hidden && now.start && !padPrev.start) pauseGame();
     if (watching) {
       if (now.l && !padPrev.l) watchNext(-1); else if (now.r && !padPrev.r) watchNext(1);
       else if ((now.a && !padPrev.a) || (now.b && !padPrev.b)) showOver();
@@ -2539,8 +2595,28 @@ button.small.alt { padding: 6px 7px; }
     el.addEventListener("pointercancel", off); el.addEventListener("pointerleave", off);
     el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
   }
-  bindTouch("tl", "l"); bindTouch("tr", "r"); bindTouch("tb", "b"); bindTouch("tn", "n");
-  function toggleSound() { muted = !muted; $("snd").classList.toggle("off", muted); }
+  // Steering is one pad: a thumb can slide from left to right without lifting.
+  (function () {
+    var L = $("tl"), R = $("tr"), grp = L.parentNode, held = {};
+    function apply() {
+      var v = Object.keys(held).map(function (k) { return held[k]; });
+      touch.l = v.indexOf("l") >= 0; touch.r = v.indexOf("r") >= 0;
+      L.classList.toggle("on", touch.l); R.classList.toggle("on", touch.r);
+    }
+    function hold(e) {
+      if (e.type === "pointermove" && !held[e.pointerId]) return;
+      e.preventDefault();
+      held[e.pointerId] = e.clientX < (L.getBoundingClientRect().right + R.getBoundingClientRect().left) / 2 ? "l" : "r"; apply();
+    }
+    function drop(e) { delete held[e.pointerId]; apply(); }
+    grp.addEventListener("pointerdown", function (e) { try { grp.setPointerCapture(e.pointerId); } catch (x) {} hold(e); });
+    grp.addEventListener("pointermove", hold);
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (t) { grp.addEventListener(t, drop); });
+    grp.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  })();
+  bindTouch("tb", "b"); bindTouch("tn", "n");
+  function toggleSound() { muted = !muted; $("snd").classList.toggle("off", muted); try { localStorage.setItem("redline-muted", muted ? "1" : "0"); } catch (e) {} }
+  try { if (localStorage.getItem("redline-muted") === "1") toggleSound(); } catch (e) {}
   $("lbbtn").addEventListener("click", function () { this.blur(); showBoard(); });
   $("peek").addEventListener("click", function () {
     var on = overlay.classList.toggle("peeked"); this.innerHTML = on ? "&#9776;" : "&#10005;"; this.blur();
@@ -2560,10 +2636,13 @@ button.small.alt { padding: 6px 7px; }
   var last = performance.now();
   function frame(now) {
     var dt = Math.min(0.05, (now - last) / 1000); last = now;
-    pollPad(); update(dt); render(); updateHud(); updateBoard(dt); engineSound();
+    pollPad(); syncQuit(); if (!holdRace(dt)) update(dt); render(); updateHud(); updateBoard(dt); engineSound();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 })();
 </script>
+<!-- Downloads come after the game, so a slow or blocked one cannot keep it from starting. -->
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@1,700&family=Press+Start+2P&display=swap">
 </body></html>

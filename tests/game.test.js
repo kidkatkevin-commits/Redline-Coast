@@ -323,8 +323,86 @@ test("back goes up one screen and leaves the app only from the title", async (t)
   assert.equal(await back(), false, "back from the level menu should reach the title");
   await page.click("#go");
   await page.click("#go");
-  assert.equal(await back(), true, "the first back in a race asks for confirmation");
-  assert.ok(!(await page.isVisible("#card")));
+  assert.equal(await back(), true, "the first back in a race pauses it");
+  assert.ok(await page.isVisible("#presume"));
   assert.equal(await back(), true);
-  assert.ok(await page.isVisible("#card"));
+  assert.ok(await page.isVisible("#go"), "the second back quits to the title");
+});
+
+/* ---------- pause, saved settings and phones ---------- */
+async function startSolo(page) {
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+}
+
+test("a solo race pauses, resumes after a short count, and stops when the page is hidden", async (t) => {
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0 });
+  await startSolo(page);
+  await page.keyboard.press("p");
+  assert.ok(await page.isVisible("#presume"));
+  const before = await page.textContent("#time");
+  await page.clock.runFor(5000);
+  assert.equal(await page.textContent("#time"), before, "the clock should stand still while paused");
+  await page.click("#presume");
+  await page.clock.runFor(2000);
+  assert.equal(await page.textContent("#time"), before, "the clock should wait for the count");
+  await page.clock.runFor(4000);
+  assert.ok(Number(await page.textContent("#time")) < Number(before), "the clock should run again");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  assert.ok(await page.isVisible("#presume"), "leaving the page should pause");
+  assert.deepEqual(errors, []);
+});
+
+test("quitting a race keeps a new best score", async (t) => {
+  const { page } = await openGame(t, { tk: 0, tf: 0, df: 1, ly: 1 });
+  await startSolo(page);
+  await page.keyboard.down("ArrowUp");
+  await page.clock.runFor(8000);
+  const score = await hudNumber(page, "score");
+  await page.keyboard.press("p");
+  await page.click("#pquit");
+  assert.ok(score > 0);
+  assert.ok(Number(await page.evaluate(() => localStorage.getItem("redline-best2-0-0"))) >= score);
+});
+
+test("mute is remembered", async (t) => {
+  const { page } = await openGame(t);
+  await page.click("#snd");
+  await page.reload();
+  await page.clock.runFor(100);
+  assert.match(await page.getAttribute("#snd", "class"), /off/);
+});
+
+test("the menu appears while the font and lobby downloads hang", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route("**/*", (route) => { if (route.request().url() === URL) return route.fulfill({ path: GAME }); });
+  await page.goto(URL, { waitUntil: "commit" });
+  await page.waitForSelector("#go", { timeout: 5000 });
+});
+
+test("an upright phone gets an unstretched picture, and a thumb can slide between the steering buttons", async (t) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.route("**/*", (route) => route.request().url() === URL ? route.fulfill({ path: GAME }) : route.fulfill({ status: 204 }));
+  await page.goto(URL);
+  const [w, h] = await page.evaluate(() => { const c = document.getElementById("c"); return [c.width, c.height]; });
+  assert.ok(Math.abs(w / h - 390 / 844) < 0.01, `canvas is ${w}x${h}`);
+  await page.tap("#go");
+  await page.tap("#go");
+  const l = await page.locator("#tl").boundingBox(), r = await page.locator("#tr").boundingBox();
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, x) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: l.y + 20 }] });
+  const on = () => page.evaluate(() => ["tl", "tr"].filter((id) => document.getElementById(id).classList.contains("on")).join());
+  await touch("touchStart", l.x + 20);
+  assert.equal(await on(), "tl");
+  await touch("touchMove", r.x + 20);
+  assert.equal(await on(), "tr");
+  await touch("touchEnd");
+  assert.equal(await on(), "");
 });
