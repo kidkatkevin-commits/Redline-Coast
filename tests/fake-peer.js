@@ -1,20 +1,24 @@
 // Served to the page in place of the PeerJS library. It connects the page to one simulated friend, with no network.
 // Tests steer the friend through window.friend:
 //   gap   how far ahead of the player the friend drives, in track units (a road segment is 200)
-//   x     position across the road (-1 to 1 is on the road)
+//   x     position across the road, measured from where the player started
 //   v     speed the friend reports, in units per second
+//   more  anything else to send, on top of the above
+// friend.lane is where the player started; friend.player is the last thing the player sent.
 (function () {
   "use strict";
-  var FRIEND_ID = "friend", UPDATE_MS = 50;
-  var friend = window.friend = { gap: 1500, x: 0, v: 0, player: {} };
+  var FRIEND_ID = "friend", UPDATE_MS = 50, wasRacing = false;
+  var friend = window.friend = { gap: 1500, x: 0, v: 0, more: {}, lane: 0, player: {} };
 
   function presence() {
     var me = friend.player, racing = me.st === "racing" && typeof me.z === "number";
-    return {
+    if (racing && !wasRacing) friend.lane = me.x;
+    wasRacing = racing;
+    return Object.assign({
       n: "FRIEND", c: [0, 255, 0], bd: 0, sp: 0, s: 0, b: 0, cp: 0,
       st: racing ? "racing" : "ready", rk: me.rk, rl: me.rl, rly: me.rly, rs: me.rs, // same track and car mode as the player
-      z: racing ? me.z + friend.gap : null, x: racing ? friend.x : null, v: racing ? friend.v : null
-    };
+      z: racing ? me.z + friend.gap : null, x: racing ? friend.lane + friend.x : null, v: racing ? friend.v : null
+    }, friend.more);
   }
 
   function emitter(o) {
