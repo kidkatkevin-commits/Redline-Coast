@@ -1152,7 +1152,7 @@ button.small.alt { padding: 6px 7px; }
     var ps = lobby.peers(), now = Date.now(), mine = null, i;
     for (i = 0; i < ps.length; i++) if (ps[i].isMe) { mine = ps[i]; break; }
     for (i = 0; i < ps.length; i++) {
-      var p = ps[i]; if (p.isMe) continue;
+      var p = ps[i]; if (p.isMe || blocked[p.peer]) continue;
       var pr = p.presence || {};
       if (pr.st !== "racing" || pr.rk !== runTrack || !sameRoad(pr) || pr.rs !== 1) continue;
       var z = +pr.z, x = +pr.x, v = +pr.v;
