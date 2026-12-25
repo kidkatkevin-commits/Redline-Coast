@@ -214,6 +214,7 @@ button.small.alt { padding: 6px 7px; }
   #lbbtn { right: calc(max(14px, env(safe-area-inset-right, 0px)) + 48px); }
   .hud-top { padding-top: 48px; }
 }
+@media (pointer: coarse) and (max-width: 560px) { .card:has(.lvl), .card:has(.gwrap) { padding-top: 40px; } } /* clear of the corner buttons */
 @keyframes blink { 50% { opacity: 0.25; } }
 @keyframes pop { 0% { opacity: 0; transform: scale(1.5); } 12% { opacity: 1; transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
 @media (prefers-reduced-motion: reduce) { .val.low, #blink { animation: none; } #msg.show { animation: none; opacity: 1; } }
