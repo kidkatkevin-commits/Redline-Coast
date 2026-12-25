@@ -167,6 +167,13 @@ button.small.alt { padding: 6px 7px; }
 #touch .tb { width: clamp(64px, 17vw, 96px); height: clamp(64px, 17vw, 96px); padding: 0; display: grid; place-items: center; font-size: 22px; color: var(--ink); background: var(--panel); border: 3px solid var(--ink); box-shadow: 4px 4px 0 #000; touch-action: none; }
 #touch .tb.on { background: var(--hot); }
 #touch .tb.sm { font-size: 9px; }
+#watch { position: absolute; z-index: 4; left: 50%; top: calc(max(10px, env(safe-area-inset-top, 0px)) + 96px); transform: translateX(-50%); display: flex; gap: 10px; align-items: center; max-width: calc(100% - 24px); }
+#watch[hidden] { display: none; }
+#watch button { min-width: 44px; min-height: 40px; padding: 0 12px; font-size: 10px; }
+#wname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(8px, 1.8vw, 11px); color: var(--ink); background: var(--panel); border: 3px solid var(--ink); padding: 11px 12px; }
+@media (max-width: 560px) { #watch { top: calc(max(10px, env(safe-area-inset-top, 0px)) + 222px); } } /* below the score list */
+.watching #touch { display: none; }
+.watching .hud-bot { margin-bottom: 0; }
 @media (pointer: coarse) {
   #touch { display: flex; }
   .hud-bot { margin-bottom: clamp(76px, 20vw, 108px); }
@@ -197,6 +204,12 @@ button.small.alt { padding: 6px 7px; }
   <div id="touch">
     <div class="grp"><button class="tb" id="tl" type="button" aria-label="Steer left">&#9664;</button><button class="tb" id="tr" type="button" aria-label="Steer right">&#9654;</button></div>
     <div class="grp"><button class="tb sm" id="tb" type="button">BRAKE</button><button class="tb sm" id="tn" type="button">NITRO</button></div>
+  </div>
+  <div id="watch" hidden>
+    <button id="wprev" class="alt" type="button" aria-label="Watch the previous friend">&#9664;</button>
+    <span id="wname" aria-live="polite"></span>
+    <button id="wnext" class="alt" type="button" aria-label="Watch the next friend">&#9654;</button>
+    <button id="wres" type="button">Results</button>
   </div>
   <div id="overlay">
     <div class="card" id="card"></div>
@@ -731,21 +744,23 @@ button.small.alt { padding: 6px 7px; }
   }
   function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } }
   function updateHud() {
-    var t = Math.max(0, Math.ceil(timeLeft));
+    var f = watched(), q = f && f.pr; // while you watch a friend, these are their numbers
+    var t = Math.max(0, Math.ceil(q ? clamp(+q.tl || 0, 0, 999) : timeLeft));
     setText("time", String(t));
-    var te = $("time"); var low = state === "race" && timeLeft <= 10;
+    var te = $("time"); var low = (state === "race" || !!q) && t <= 10;
     if (hudCache.low !== low) { hudCache.low = low; te.classList.toggle("low", low); }
-    setText("score", String(Math.floor(score)));
-    setText("cp", String(cps));
-    setText("lap", "LAP " + (Math.floor(runD / trackLength) + 1));
+    setText("score", String(q ? num(q.s) : Math.floor(score)));
+    setText("cp", String(q ? num(q.cp) : cps));
+    setText("lap", "LAP " + (Math.floor(q ? clamp(+q.lp || 0, 0, 999) : runD / trackLength) + 1));
     setText("kmh", String(Math.round(speed / maxSpeed * 300)));
-    $("nbar").style.transform = "scaleX(" + nitro.toFixed(3) + ")";
+    $("nbar").style.transform = "scaleX(" + (q ? clamp(+q.ni || 0, 0, 1) : nitro).toFixed(3) + ")";
     if (hudCache.nact !== nitroOn) { hudCache.nact = nitroOn; $("nbox").classList.toggle("active", nitroOn); }
   }
 
   /* ---------- overlay ---------- */
   var overlay = $("overlay"), card = $("card");
   function showTitle() {
+    stopWatch();
     state = "title"; nitroOn = false; boost = 0; braking_ = false; shake = 0;
     if (lobby) setStatus("menu");
     refreshWorld();
@@ -762,13 +777,15 @@ button.small.alt { padding: 6px 7px; }
     $("garbtn").addEventListener("click", showGarage);
   }
   function showOver() {
+    stopWatch();
     card.innerHTML =
       '<h1>RACE RESULTS</h1><p id="resnote" aria-live="polite"></p><div class="lb" id="res"></div>' +
       '<p>' + (newBest ? "NEW HIGH SCORE!" : "BEST " + best) + ' &nbsp;|&nbsp; ' + cps + ' CHECKPOINT' + (cps === 1 ? "" : "S") + ' &nbsp;|&nbsp; ' + nmCount + ' NEAR MISS' + (nmCount === 1 ? "" : "ES") + '</p>' +
       '<p>' + TRACKS[runTrack].name + ' | ' + TRAFFIC_LEVELS[runTf].name + ' TRAFFIC | ' + DIFFS[runDf].name + '</p><p>' + runName + '</p>' +
-      '<div class="btns row"><button id="go" type="button">Race again</button><button id="lvlbtn" class="alt" type="button">Levels</button><button id="menubtn" class="alt" type="button">Menu</button></div>';
+      '<div class="btns row"><button id="go" type="button">Race again</button><button id="watchbtn" class="alt" type="button">Watch friends</button><button id="lvlbtn" class="alt" type="button">Levels</button><button id="menubtn" class="alt" type="button">Menu</button></div>';
     view = "over"; overlay.hidden = false;
     $("go").addEventListener("click", startGame);
+    $("watchbtn").addEventListener("click", function () { watchNext(1); });
     $("lvlbtn").addEventListener("click", showLevels);
     $("menubtn").addEventListener("click", showTitle);
     $("go").focus();
@@ -800,7 +817,7 @@ button.small.alt { padding: 6px 7px; }
       var ns = nextSeed();
       if (ns !== cfg.ls) { cfg.ls = ns; cfgTs = Date.now(); }
     }
-    results = {}; endedAt = 0;
+    stopWatch(); results = {}; endedAt = 0;
     raceId = from ? from.go : 1 + Math.floor(Math.random() * SEED_MAX);
     goAt = lobby ? (from ? from.ga : clock() + 3990) : 0;
     if (loadedKey !== worldKey()) loadTrack();
@@ -829,7 +846,7 @@ button.small.alt { padding: 6px 7px; }
     });
   }
   function followStart() {
-    if (!lobby || (state === "race") || (state !== "count" && ["menu", "levels", "lobby", "over", "race"].indexOf(view) < 0)) return;
+    if (!lobby || (state === "race") || (state !== "count" && ["menu", "levels", "lobby", "over", "race", "watch"].indexOf(view) < 0)) return;
     var ps = racers();
     for (var i = 0; i < ps.length; i++) {
       var pr = ps[i].presence, left = pr.ga - clock();
@@ -1494,7 +1511,7 @@ button.small.alt { padding: 6px 7px; }
   }
   function pushPresence() {
     if (!lobby) return;
-    var p = { n: myName, c: [carRGB.r, carRGB.g, carRGB.b], bd: carBody, sp: carSpoil, st: statusName, b: lobbyBest, s: Math.floor(score), tk: cfg.tk, tf: cfg.tf, sd: cfg.sd, df: cfg.df, wx: cfg.wx, ly: cfg.ly, ls: cfg.ls, ts: cfgTs, j: joinedAt, rk: runTrack, rl: runSeed, rly: runLy, rs: runSd, go: raceId, ga: goAt, lp: lapsDone() };
+    var p = { n: myName, c: [carRGB.r, carRGB.g, carRGB.b], bd: carBody, sp: carSpoil, st: statusName, b: lobbyBest, s: Math.floor(score), tk: cfg.tk, tf: cfg.tf, sd: cfg.sd, df: cfg.df, wx: cfg.wx, ly: cfg.ly, ls: cfg.ls, ts: cfgTs, j: joinedAt, rk: runTrack, rl: runSeed, rly: runLy, rs: runSd, go: raceId, ga: goAt, lp: lapsDone(), wt: watching };
     if (statusName !== "racing") { p.z = null; p.x = null; p.v = null; }
     lobby.presence(p).catch(function () {});
   }
@@ -1505,8 +1522,75 @@ button.small.alt { padding: 6px 7px; }
   function livePush(dt) {
     if (!lobby || state !== "race") return;
     lastPush += dt; if (lastPush < 0.1) return; lastPush = 0;
-    lobby.presence({ z: Math.round(wrapPos(position + playerZ, trackLength)), x: Math.round(playerX * 100) / 100, v: Math.round(speed), s: Math.floor(score), cp: cps, st: "racing", b: lobbyBest, lp: lapsDone(), at: clock() }).catch(function () {});
+    var p = { z: Math.round(wrapPos(position + playerZ, trackLength)), x: Math.round(playerX * 100) / 100, v: Math.round(speed), s: Math.floor(score), cp: cps, st: "racing", b: lobbyBest, lp: lapsDone(), at: clock() };
+    if (beingWatched()) {
+      p.tl = Math.round(timeLeft * 10) / 10; p.ni = Math.round(nitro * 100) / 100; p.bo = Math.round(boost * 100) / 100;
+      p.sv = Math.round(steerVis * 100) / 100; p.bk = braking_ ? 1 : 0; p.tr = nearTraffic();
+      sentTraffic = true;
+    } else if (sentTraffic) { p.tr = null; sentTraffic = false; }
+    lobby.presence(p).catch(function () {});
   }
+  /* ---------- watching friends after your time runs out ---------- */
+  // Each player has their own traffic, so a racer who is being watched also sends the cars around them.
+  // Those cars come as a flat list: z, offset x 100, speed, color, body.
+  var watching = "", sentTraffic = false, WATCH_CARS = 12;
+  function watched() { return watching ? friends[watching] : null; }
+  function beingWatched() {
+    var me = lobby.peers().filter(function (p) { return p.isMe; })[0];
+    return !!me && others().some(function (p) { return (p.presence || {}).wt === me.peer; });
+  }
+  function nearTraffic() {
+    var pz = wrapPos(position + playerZ, trackLength), out = [];
+    cars.map(function (c) { return { c: c, d: wrapPos(c.z - pz + segL * 6, trackLength) }; })
+      .filter(function (o) { return o.d < segL * drawDist; }).sort(function (a, b) { return a.d - b.d; }).slice(0, WATCH_CARS)
+      .forEach(function (o) { var c = o.c; out.push(Math.round(c.z), Math.round(c.offset * 100), Math.round(c.speed), TRAFFIC.indexOf(c.col), c.body); });
+    return out;
+  }
+  function clearCars() { cars.forEach(function (c) { c.seg.cars = []; }); cars = []; }
+  function placeTraffic(pr) {
+    clearCars();
+    if (!Array.isArray(pr.tr)) return;
+    var age = clamp((clock() - pr.at) / 1000 || 0, 0, 1.5);
+    for (var i = 0; i + 4 < pr.tr.length && i < WATCH_CARS * 5; i += 5) {
+      var q = pr.tr.slice(i, i + 5).map(Number); if (!q.every(isFinite)) continue;
+      var sp = clamp(q[2], 0, maxSpeed), c = { z: wrapPos(q[0] + sp * age, trackLength), offset: clamp(q[1] / 100, -3, 3), speed: sp, col: TRAFFIC[q[3]] || TRAFFIC[0], w: CAR_W, prevRel: 0, body: clamp(num(q[4]), 0, BODIES.length - 1) };
+      c.seg = findSeg(c.z); c.seg.cars.push(c); cars.push(c);
+    }
+  }
+  // Friends you can watch, highest score first.
+  function watchable() { return Object.keys(friends).sort(function (a, b) { return num(friends[b].pr.s) - num(friends[a].pr.s) || (a < b ? -1 : 1); }); }
+  function setWatch(id) {
+    watching = id;
+    if (lobby) lobby.presence({ wt: id }).catch(function () {});
+    $("stage").classList.toggle("watching", !!id); $("watch").hidden = !id;
+  }
+  function watchNext(step) {
+    var ids = watchable(); if (!ids.length || state !== "over") return;
+    var at = ids.indexOf(watching);
+    overlay.hidden = true; view = "watch";
+    setWatch(at < 0 ? ids[0] : ids[(at + step + ids.length) % ids.length]);
+  }
+  function stopWatch() { if (watching) { setWatch(""); resetCars(); } }
+  function watchFrame(dt) {
+    if (!watched()) watchNext(1); // the friend you were watching is out
+    var f = watched(); if (!f || endedAt) { showOver(); return; }
+    var pr = f.pr, seg = findSeg(f.z), sp = f.v / maxSpeed;
+    position = wrapPos(f.z - playerZ, trackLength); playerX = f.x; speed = f.v;
+    steerVis += (clamp(+pr.sv || 0, -1, 1) - steerVis) * Math.min(1, dt * 9);
+    boost += (clamp(+pr.bo || 0, 0, 1) - boost) * Math.min(1, dt * 9);
+    nitroOn = boost > 0.5; braking_ = pr.bk === 1;
+    bgA += seg.curve * sp * dt * 0.012; bgB += seg.curve * sp * dt * 0.024;
+    shake = Math.max(0, shake - dt * 2.2); flash = Math.max(0, flash - dt * 3);
+    bounce = (Math.random() - 0.5) * sp * 0.9;
+    placeTraffic(pr);
+    var many = watchable().length > 1;
+    setText("wname", "WATCHING " + f.name);
+    if (hudCache.many !== many) { hudCache.many = many; $("wprev").hidden = $("wnext").hidden = !many; }
+  }
+  $("wprev").addEventListener("click", function () { this.blur(); watchNext(-1); });
+  $("wnext").addEventListener("click", function () { this.blur(); watchNext(1); });
+  $("wres").addEventListener("click", function () { this.blur(); showOver(); });
+
   function finishRun() {
     var f = Math.floor(score);
     best = readBest(); newBest = f > best;
@@ -1590,6 +1674,7 @@ button.small.alt { padding: 6px 7px; }
     var rows = Object.keys(results).map(function (id) { return results[id]; }).sort(function (a, b) { return b.s - a.s; }), note = "TIME UP";
     if (!endedAt) note = "TIME UP! WAITING FOR THE OTHERS TO FINISH";
     else if (rows.length > 1) note = rows[0].s === rows[1].s ? "IT IS A TIE!" : rows[0].me ? "YOU WIN!" : rows[0].name + " WINS!";
+    $("watchbtn").hidden = !!endedAt || !watchable().length;
     if ($("resnote").textContent !== note) $("resnote").textContent = note;
     el.textContent = "";
     rows.forEach(function (r, i) {
@@ -1657,22 +1742,28 @@ button.small.alt { padding: 6px 7px; }
         f.x += (x - f.x) * Math.min(1, dt * 12);
       }
       f.v = v; f.pr = pr; f.peer = p.peer; f.name = playerName(p); f.lead = 0;
-      if (typeof pr.lp === "number" && state === "race") {
+      if (typeof pr.lp === "number") {
         f.lead = pr.lp + v * age / trackLength - runD / trackLength; // laps ahead of you
-        if (-f.lead >= f.up + 1) { f.up = Math.floor(-f.lead); toast("YOU LAPPED " + f.name); }
-        if (f.lead >= f.down + 1) { f.down = Math.floor(f.lead); toast(f.name + " LAPPED YOU"); }
+        if (state === "race" && -f.lead >= f.up + 1) { f.up = Math.floor(-f.lead); toast("YOU LAPPED " + f.name); }
+        if (state === "race" && f.lead >= f.down + 1) { f.down = Math.floor(f.lead); toast(f.name + " LAPPED YOU"); }
       }
       next[p.peer] = f;
     });
     friends = next;
   }
+  function carLook(f) {
+    if (!f) return { col: PLAYER_COL, body: carBody, sp: carSpoil };
+    var c = Array.isArray(f.pr.c) ? f.pr.c : [];
+    return { col: rgbCol(cl(c[0]), cl(c[1]), cl(c[2])), body: clamp(num(f.pr.bd), 0, BODIES.length - 1), sp: clamp(num(f.pr.sp), 0, SPOILERS.length - 1) };
+  }
   function buildGhosts() {
-    var out = {}, pz = wrapPos(position + playerZ, trackLength);
+    var out = {}, pz = wrapPos(position + playerZ, trackLength), w = watched();
     Object.keys(friends).forEach(function (id) {
+      if (id === watching) return;
       var f = friends[id], pr = f.pr;
       if (wrapPos(f.z - pz, trackLength) > drawDist * segL) return;
-      var c = Array.isArray(pr.c) ? pr.c : [], idx = Math.floor(f.z / segL) % segments.length, laps = Math.round(f.lead);
-      (out[idx] = out[idx] || []).push({ pct: (f.z % segL) / segL, x: f.x, solid: runSd === 1 && pr.rs === 1, col: rgbCol(cl(c[0]), cl(c[1]), cl(c[2])), body: clamp(num(pr.bd), 0, BODIES.length - 1), sp: clamp(num(pr.sp), 0, SPOILERS.length - 1), name: f.name + (laps ? (laps > 0 ? " +" : " ") + laps + " LAP" : "") });
+      var look = carLook(f), idx = Math.floor(f.z / segL) % segments.length, laps = Math.round(f.lead - (w ? w.lead : 0));
+      (out[idx] = out[idx] || []).push({ pct: (f.z % segL) / segL, x: f.x, solid: runSd === 1 && pr.rs === 1, col: look.col, body: look.body, sp: look.sp, name: f.name + (laps ? (laps > 0 ? " +" : " ") + laps + " LAP" : "") });
     });
     return out;
   }
@@ -1780,6 +1871,7 @@ button.small.alt { padding: 6px 7px; }
 
   function update(dt) {
     trackFriends(dt);
+    if (watching) { watchFrame(dt); return; }
     var playerSeg = findSeg(position + playerZ);
     var sp = speed / maxSpeed;
     var i, c;
@@ -1904,7 +1996,7 @@ button.small.alt { padding: 6px 7px; }
       if (timeLeft <= 0) { timeLeft = 0; state = "over"; overT = 0; toast("TIME UP"); blip(220, 0.5, "sawtooth", 0.1); finishRun(); }
     } else if (state === "over") {
       overT += dt;
-      if (overT > 1.6 && overlay.hidden) showOver();
+      if (overT > 1.6 && overlay.hidden) { if (watchable().length && !endedAt) watchNext(1); else showOver(); }
     }
     prevP = curP;
     livePush(dt);
@@ -2290,7 +2382,8 @@ button.small.alt { padding: 6px 7px; }
     var pwid = Math.min(W * 0.26, H * 0.62);
     var destY = H / 2 - (cd / playerZ * lerp(playerSeg.p1.camera.y !== undefined ? playerSeg.p1.camera.y : 0, playerSeg.p2.camera.y !== undefined ? playerSeg.p2.camera.y : 0, playerPct) * H / 2);
     destY = Math.min(destY, H) - H * 0.035 + bounce;
-    drawCar(W / 2, destY, pwid, PLAYER_COL, { body: carBody, sp: carSpoil, player: true, tilt: steerVis * 0.07, brake: braking_ || state === "over", flame: boost });
+    var me = carLook(watched());
+    drawCar(W / 2, destY, pwid, me.col, { body: me.body, sp: me.sp, player: true, tilt: steerVis * 0.07, brake: braking_ || (state === "over" && !watching), flame: boost });
     if (THEME.cave) {
       glows.push({ t: "tail", x: W / 2 - pwid * 0.325, y: destY - pwid * 0.21, r: pwid * 0.28, a: braking_ ? 1 : 0.8 }, { t: "tail", x: W / 2 + pwid * 0.325, y: destY - pwid * 0.21, r: pwid * 0.28, a: braking_ ? 1 : 0.8 });
       drawGlows();
@@ -2317,7 +2410,8 @@ button.small.alt { padding: 6px 7px; }
       else if (view === "levels") levelsBack();
       else if (view === "players") showLobby();
       else if (view !== "menu") showTitle();
-    } else quitLevel();
+    } else if (watching) showOver();
+    else quitLevel();
   }
   // Called by the Android back button. Returns false on the title screen, where back should leave the app.
   window.redlineBack = function () {
@@ -2334,6 +2428,12 @@ button.small.alt { padding: 6px 7px; }
     if (state === "title" && (e.code === "Enter" || e.code === "Space")) { if (!overlay.hidden && view === "menu") { e.preventDefault(); showLevels(); } return; }
     if (state === "over" && !overlay.hidden && e.code === "Enter") { startGame(); return; }
     if (e.code === "KeyM") toggleSound();
+    if (watching && !e.repeat) {
+      if (e.code === "ArrowLeft" || e.code === "KeyA") watchNext(-1);
+      else if (e.code === "ArrowRight" || e.code === "KeyD") watchNext(1);
+      else if (e.code === "Enter") showOver();
+      return;
+    }
     keys[e.code] = true;
   });
   window.addEventListener("keyup", function (e) { keys[e.code] = false; });
@@ -2366,6 +2466,10 @@ button.small.alt { padding: 6px 7px; }
       } else if (ok && state === "title" && view === "menu") showLevels();
       else if (ok && state === "over" && view === "over") startGame();
       else if (no && state === "over" && view === "over") showTitle();
+    }
+    if (watching) {
+      if (now.l && !padPrev.l) watchNext(-1); else if (now.r && !padPrev.r) watchNext(1);
+      else if ((now.a && !padPrev.a) || (now.b && !padPrev.b)) showOver();
     }
     padPrev = now;
   }

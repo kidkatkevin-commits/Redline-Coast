@@ -175,6 +175,8 @@ for (const role of ["host", "guest"]) {
     // The player stays parked, so their clock runs out after 40 seconds.
     await page.evaluate(() => { const go = window.friend.player.go; window.friend.more = { go, st: "racing", s: 4321, lp: 2.3, rk: 0, z: 9000, x: 0, v: 0 }; setInterval(() => { window.friend.more.at = Date.now(); }, 100); });
     await page.clock.runFor(42000);
+    assert.ok(await page.isVisible("#watch"), "the player should be watching the friend");
+    await page.click("#wres");
     assert.match(await page.textContent("#resnote"), /WAITING/);
     assert.ok(await page.isDisabled("#go"), "the next race waits for the friend");
     await page.evaluate(() => { window.friend.more.st = "done"; });
@@ -183,6 +185,28 @@ for (const role of ["host", "guest"]) {
     assert.match((await rows(page, "#res .lrow"))[0], /1\. FRIEND.*2\.3 LAPS.*4321/);
     await page.clock.runFor(5000);
     assert.ok(await page.isEnabled("#go"));
+    assert.deepEqual(errors, []);
+  });
+}
+
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: a player who is out watches the friend until they finish`, async (t) => {
+    const { page, errors } = await raceWithFriend(t, role, "GHOST", { gap: 1500, x: 0.5, v: 0 });
+    await page.evaluate(() => {
+      const go = window.friend.player.go;
+      window.friend.more = { go, st: "racing", s: 4321, tl: 17, cp: 3, lp: 2.3, rk: 0, z: 9000, x: 0, v: 6000, tr: [9800, 0, 0, 1, 0] };
+      setInterval(() => { window.friend.more.at = Date.now(); }, 100);
+    });
+    await page.clock.runFor(42000);
+    assert.match(await page.textContent("#wname"), /WATCHING FRIEND/);
+    assert.deepEqual([await hudNumber(page, "time"), await hudNumber(page, "score"), await hudNumber(page, "cp")], [17, 4321, 3], "the friend's numbers");
+    const me = await page.evaluate(() => window.friend.player);
+    assert.ok(me.wt, "the friend should be told they are being watched");
+    assert.equal(me.s, 0, "watching must not change the player's own score");
+    await page.evaluate(() => { window.friend.more.st = "done"; });
+    await page.clock.runFor(1000);
+    assert.ok(await page.isHidden("#watch"));
+    assert.equal(await page.textContent("#resnote"), "FRIEND WINS!");
     assert.deepEqual(errors, []);
   });
 }
