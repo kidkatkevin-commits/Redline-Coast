@@ -44,6 +44,7 @@ test("the page loads and shows the menu without script errors", async (t) => {
 
 test("a race starts and drives on every track without script errors", async (t) => {
   const { page, errors } = await openGame(t);
+  await page.click("#go"); // title screen to level select
   const trackButtons = page.locator("#opts .optrow").first().locator("button");
   const tracks = await trackButtons.allTextContents();
   assert.ok(tracks.length > 0, "the menu should list tracks");
@@ -60,7 +61,8 @@ test("a race starts and drives on every track without script errors", async (t) 
     await page.keyboard.up("ArrowUp");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    assert.ok(await page.isVisible("#go"), `${tracks[i]}: pressing Esc twice should return to the menu`);
+    await page.click("#go");
+    assert.ok(await page.isVisible("#opts"), `${tracks[i]}: pressing Esc twice should return to the menu`);
     assert.deepEqual(errors, [], tracks[i]);
   }
 });
@@ -78,6 +80,7 @@ async function raceWithFriend(t, role, mode, friend) {
   }
   await page.clock.runFor(500);
   assert.match(await page.textContent("#lb"), /FRIEND/, "the friend should be listed in the lobby");
+  await page.click("#lpick");
   await page.click(`#opts button:text-is("${mode}")`);
   await page.evaluate((f) => Object.assign(window.friend, f), friend);
   await page.click("#go");

@@ -12,7 +12,7 @@
     var me = friend.player, racing = me.st === "racing" && typeof me.z === "number";
     return {
       n: "FRIEND", c: [0, 255, 0], bd: 0, sp: 0, s: 0, b: 0, cp: 0,
-      st: racing ? "racing" : "ready", rk: me.rk, rs: me.rs, // same track and car mode as the player
+      st: racing ? "racing" : "ready", rk: me.rk, rl: me.rl, rly: me.rly, rs: me.rs, // same track and car mode as the player
       z: racing ? me.z + friend.gap : null, x: racing ? friend.x : null, v: racing ? friend.v : null
     };
   }
