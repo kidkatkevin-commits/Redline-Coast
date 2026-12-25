@@ -63,7 +63,7 @@ button:hover { background: #ffc873; }
 button:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 #000; }
 button:focus-visible { outline: 3px solid var(--cyan); outline-offset: 3px; }
 #blink { animation: blink 0.9s steps(2) infinite; }
-.card { max-height: 100%; overflow-y: auto; }
+.card { max-height: 100%; overflow-y: auto; box-sizing: border-box; }
 .btns { display: flex; flex-direction: column; gap: 12px; width: min(320px, 100%); }
 .btns.row { flex-direction: row; flex-wrap: wrap; justify-content: center; width: 100%; }
 button.alt { background: transparent; color: var(--ink); border: 3px solid var(--ink); padding: 13px 19px; }
@@ -71,7 +71,7 @@ button.alt:hover { background: rgba(255, 244, 224, 0.14); }
 button.small { padding: 10px 14px; font-size: clamp(8px, 1.8vw, 10px); }
 button:disabled { opacity: 0.4; cursor: not-allowed; }
 .field { display: flex; flex-direction: column; gap: 8px; width: min(320px, 100%); text-align: left; font-size: clamp(8px, 1.7vw, 10px); color: var(--amber); }
-.field input[type=text] { font-family: var(--display); font-size: 12px; text-transform: uppercase; color: var(--ink); background: rgba(0, 0, 0, 0.5); border: 3px solid var(--ink); padding: 12px; width: 100%; min-width: 0; letter-spacing: 0.05em; }
+.field input[type=text] { box-sizing: border-box; font-family: var(--display); font-size: 12px; text-transform: uppercase; color: var(--ink); background: rgba(0, 0, 0, 0.5); border: 3px solid var(--ink); padding: 12px; width: 100%; min-width: 0; letter-spacing: 0.05em; }
 .field input[type=text]:focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }
 .field input[type=text]::placeholder { color: rgba(255, 244, 224, 0.35); }
 .msgline { min-height: 1.6em; font-size: clamp(8px, 1.7vw, 10px); color: var(--hot); line-height: 1.6; }
@@ -106,6 +106,10 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .lrow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); min-width: 0; }
 .lrow .sc { font-family: var(--num); font-style: italic; font-size: 18px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .lrow .stt { color: var(--cyan); font-size: 8px; min-width: 6.5em; text-align: right; }
+.prow { display: flex; gap: 14px; align-items: center; padding: 8px 10px; background: rgba(0, 0, 0, 0.35); border: 2px solid rgba(255, 244, 224, 0.25); }
+.prow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.prow .rep, .rules a { color: var(--cyan); padding: 10px 0; }
+.rules { display: flex; flex-direction: column; gap: 10px; text-align: left; }
 .lbhint { text-align: center; color: var(--amber); font-size: 9px; line-height: 1.8; padding: 6px; }
 #board { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; margin-top: 4px; }
 #board:empty { display: none; }
@@ -831,9 +835,9 @@ button.small.alt { padding: 6px 7px; }
   }
   function adoptCfg() {
     if (!lobby) return;
-    var win = { ts: cfgTs, j: joinedAt, pr: null }, ps = lobby.peers();
+    var win = { ts: cfgTs, j: joinedAt, pr: null }, ps = others();
     for (var i = 0; i < ps.length; i++) {
-      var p = ps[i]; if (p.isMe) continue;
+      var p = ps[i];
       var pr = p.presence || {}, ts = +pr.ts, j = +pr.j;
       if (!isFinite(ts) || !isFinite(j) || !validCfg(pr.tk, pr.tf)) continue;
       if (ts > win.ts || (ts === win.ts && j < win.j)) win = { ts: ts, j: j, pr: pr };
@@ -1171,7 +1175,13 @@ button.small.alt { padding: 6px 7px; }
   }
 
   /* ---------- helpers for names and colors ---------- */
-  function cleanName(s) { return String(s || "").replace(/[^A-Za-z0-9 _-]/g, "").trim().slice(0, 12); }
+  // Names are shown to other players, so offensive ones count as no name, also when written like "sh1t" or "s h i t".
+  var BAD_NAME = /fuck|shit|cunt|bitch|whore|slut|nigg|fagg?ot|kike|tranny|retard|rapist|porn|penis|nazi|hitler/;
+  var LEET = { 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t" };
+  function cleanName(s) {
+    var n = String(s || "").replace(/[^A-Za-z0-9 _-]/g, "").trim().slice(0, 12);
+    return BAD_NAME.test(n.toLowerCase().replace(/[013457]/g, function (d) { return LEET[d]; }).replace(/[^a-z]/g, "")) ? "" : n;
+  }
   function cl(v) { return clamp(Math.round(+v || 0), 0, 255); }
   function num(v) { v = +v; return isFinite(v) ? clamp(Math.floor(v), 0, 1e9) : 0; }
   var myName = "";
@@ -1277,7 +1287,7 @@ button.small.alt { padding: 6px 7px; }
   }
 
   /* ---------- lobby (live room) ---------- */
-  var roomApi = null, roomState = "pending", lobby = null, lobbyCode = "", lobbyBest = 0, unPeers = null;
+  var roomApi = null, roomState = "pending", lobby = null, lobbyCode = "", lobbyBest = 0, unPeers = null, blocked = {};
   var statusName = "menu", lastPush = 0, boardT = 0, joinedAt = 0;
   if (window.claude && window.claude.use) {
     window.claude.use("room").then(function (r) { roomApi = r; roomState = r ? "ok" : "none"; refreshAvail(); },
@@ -1288,6 +1298,7 @@ button.small.alt { padding: 6px 7px; }
   // The player who creates a lobby is the host. Everyone else connects straight to the host over WebRTC (PeerJS),
   // and the host shares the roster back out. The free PeerJS broker is only used to introduce the browsers.
   var P2P_PREFIX = "redline-coast-v1-";
+  var BROKER_ERRORS = { network: 1, disconnected: 1, "server-error": 1, "socket-error": 1, "socket-closed": 1 };
   function p2pAvailable() { return typeof window.Peer === "function"; }
   var p2pApi = {
     join: function (name, create) {
@@ -1319,6 +1330,8 @@ button.small.alt { padding: 6px 7px; }
           notify();
         }
         var room = {
+          hostId: hostId,
+          kick: function (id) { if (conns[id]) conns[id].close(); },
           presence: function (patch) {
             Object.keys(patch || {}).forEach(function (k) { mine[k] = patch[k]; });
             if (isHost) broadcast(); else if (hostConn && hostConn.open) { try { hostConn.send({ t: "p", d: patch }); } catch (e) {} }
@@ -1355,6 +1368,14 @@ button.small.alt { padding: 6px 7px; }
               });
             });
             peer.on("error", function (e) { if (!settled) fail(e && e.type === "unavailable-id" ? "taken" : "error"); });
+            // Phones cut the link to the broker while the host is in another app, for example to send the code to a friend.
+            // Without it nobody new can join, so connect again once the game is back on screen.
+            var revive = function () {
+              if (closed) { document.removeEventListener("visibilitychange", revive); return; }
+              if (settled && !document.hidden && peer.disconnected && !peer.destroyed) peer.reconnect();
+            };
+            peer.on("disconnected", function () { setTimeout(revive, 1000); });
+            document.addEventListener("visibilitychange", revive);
           } else {
             peer = new window.Peer();
             peer.on("open", function () {
@@ -1365,6 +1386,7 @@ button.small.alt { padding: 6px 7px; }
             });
             peer.on("error", function (e) {
               if (!settled) fail(e && e.type === "peer-unavailable" ? "nolobby" : "error");
+              else if (BROKER_ERRORS[e && e.type]) return; // the direct link to the host does not need the broker
               else if (!closed) { closed = true; closers.slice().forEach(function (f) { try { f(); } catch (x) {} }); }
             });
           }
@@ -1415,14 +1437,23 @@ button.small.alt { padding: 6px 7px; }
     if (l) { try { l.leave().catch(function () {}); } catch (e) {} }
     $("board").textContent = "";
   }
+  // Everyone else in the lobby, minus the players you blocked.
+  function others() { return lobby ? lobby.peers().filter(function (p) { return !p.isMe && !blocked[p.peer]; }) : []; }
+  function playerName(p) { var n = (p.presence || {}).n; return cleanName(typeof n === "string" ? n : "") || "PLAYER"; }
+  // The host removes a blocked player. A guest stops seeing them, or leaves if the host is the one they blocked.
+  function blockPlayer(id) {
+    blocked[id] = true;
+    if (lobby.kick) lobby.kick(id);
+    if (lobby.hostId === id) leaveLobby();
+  }
   function collectRows() {
     var rows = [{ name: myName, col: [carRGB.r, carRGB.g, carRGB.b], s: Math.floor(score), b: lobbyBest, st: statusName, me: true }];
     if (!lobby) return rows;
-    var ps = lobby.peers();
+    var ps = others();
     for (var i = 0; i < ps.length; i++) {
-      var p = ps[i]; if (p.isMe) continue;
+      var p = ps[i];
       var pr = p.presence || {}, c = Array.isArray(pr.c) ? pr.c : [];
-      rows.push({ name: cleanName(typeof pr.n === "string" ? pr.n : "") || "PLAYER", col: [cl(c[0]), cl(c[1]), cl(c[2])], s: num(pr.s), b: num(pr.b), st: typeof pr.st === "string" ? pr.st : "menu", me: false });
+      rows.push({ name: playerName(p), col: [cl(c[0]), cl(c[1]), cl(c[2])], s: num(pr.s), b: num(pr.b), st: typeof pr.st === "string" ? pr.st : "menu", me: false });
     }
     return rows;
   }
@@ -1465,9 +1496,9 @@ button.small.alt { padding: 6px 7px; }
   function buildGhosts() {
     var out = {};
     if (!lobby || state === "title") return out;
-    var pz = wrapPos(position + playerZ, trackLength), ps = lobby.peers(), now = Date.now();
+    var pz = wrapPos(position + playerZ, trackLength), ps = others(), now = Date.now();
     for (var i = 0; i < ps.length; i++) {
-      var p = ps[i]; if (p.isMe) continue;
+      var p = ps[i];
       var pr = p.presence || {};
       if (pr.st !== "racing" || pr.rk !== runTrack || !sameRoad(pr)) continue;
       var z = +pr.z, x = +pr.x, v = +pr.v;
@@ -1487,21 +1518,58 @@ button.small.alt { padding: 6px 7px; }
     m.textContent = off ? "Lobbies need an internet connection and a browser that allows peer-to-peer. Single player works everywhere." : (roomState === "pending" ? "Connecting..." : "");
     ["ljoin", "lnew"].forEach(function (id) { var b = $(id); if (b) b.disabled = off || roomState === "pending"; });
   }
+  var HOME = "https://kidkatkevin-commits.github.io/Redline-Coast/";
+  var REPORTS = "https://github.com/kidkatkevin-commits/Redline-Coast/issues/new";
+  var rulesOk = false;
+  try { rulesOk = localStorage.getItem("redline-rules") === "1"; } catch (e) {}
+  function showRules() {
+    view = "rules"; overlay.hidden = false;
+    card.innerHTML = '<h1>LOBBY RULES</h1><div class="rules">' +
+      '<p>Other players see your driver name. Do not use a name that is hateful, sexual, threatening, or someone else\'s personal details.</p>' +
+      '<p>Do not harass other players. You can report or block anyone from the lobby screen.</p>' +
+      '<p>Lobbies connect players directly, so the others in a lobby can learn your IP address. Only share codes with people you trust.</p>' +
+      '<p><a href="' + HOME + 'privacy.html" target="_blank" rel="noopener">Terms and privacy policy</a></p></div>' +
+      '<div class="btns row"><button id="rok" type="button">I agree</button><button id="rback" class="alt" type="button">Back</button></div>';
+    $("rok").addEventListener("click", function () {
+      rulesOk = true; try { localStorage.setItem("redline-rules", "1"); } catch (e) {}
+      showLobby();
+    });
+    $("rback").addEventListener("click", showTitle);
+  }
+  function showPlayers() {
+    view = "players"; overlay.hidden = false;
+    card.innerHTML = '<h1>PLAYERS</h1><div class="lb" id="plist"></div><div class="btns row"><button id="pback" type="button">Back</button></div>';
+    var ps = others(), el = $("plist");
+    if (!ps.length) { var h = document.createElement("div"); h.className = "lbhint"; h.textContent = "NO OTHER PLAYERS IN THIS LOBBY."; el.appendChild(h); }
+    ps.forEach(function (p) {
+      var name = playerName(p), row = document.createElement("div"); row.className = "prow";
+      var nm = document.createElement("span"); nm.className = "nm"; nm.textContent = name;
+      var bl = document.createElement("button"); bl.type = "button"; bl.className = "alt small"; bl.textContent = "Block";
+      bl.addEventListener("click", function () { blockPlayer(p.peer); if (lobby) showPlayers(); else showLobby(); });
+      var rp = document.createElement("a"); rp.className = "rep"; rp.target = "_blank"; rp.rel = "noopener"; rp.textContent = "Report";
+      rp.href = REPORTS + "?title=" + encodeURIComponent("Player report: " + name) +
+        "&body=" + encodeURIComponent("Player name: " + name + "\nTime: " + new Date().toISOString() + "\nWhat happened: ");
+      row.appendChild(nm); row.appendChild(rp); row.appendChild(bl); el.appendChild(row);
+    });
+    $("pback").addEventListener("click", showLobby);
+  }
   function showLobby() {
+    if (!rulesOk) { showRules(); return; }
     view = "lobby"; overlay.hidden = false;
     if (lobby) {
       card.innerHTML = '<h1>LOBBY</h1><div class="code" id="lcode"></div>' +
-        '<p>Share this code. Friends open this same page and join with it.' + (p2pMode ? ' The host must stay in the lobby.' : '') + '</p>' +
+        '<p>Share this code. Friends open Redline Coast and join with it.' + (p2pMode ? ' The host must stay in the lobby.' : '') + '</p>' +
         '<div class="btns row"><button id="lcopy" class="alt small" type="button">Copy code</button></div>' +
         '<div class="lb" id="lb"></div>' +
         '<p class="optinfo" id="lsum"></p>' +
-        '<div class="btns row"><button id="lpick" class="alt small" type="button">Choose level</button></div>' +
+        '<div class="btns row"><button id="lpick" class="alt small" type="button">Choose level</button><button id="lplay" class="alt small" type="button">Report or block</button></div>' +
         '<p>The level and its settings are shared by the whole lobby. The latest change wins.</p>' +
         '<div class="btns row"><button id="go" type="button">Start race</button><button id="lleave" class="alt" type="button">Leave</button><button id="lback" class="alt" type="button">Back</button></div>';
       $("lcode").textContent = lobbyCode.toUpperCase();
       renderBoard($("lb"));
       renderSum();
       $("lpick").addEventListener("click", showLevels);
+      $("lplay").addEventListener("click", showPlayers);
       $("go").addEventListener("click", startGame);
       $("lback").addEventListener("click", showTitle);
       $("lleave").addEventListener("click", function () { leaveLobby(); showLobby(); });
@@ -2069,20 +2137,26 @@ button.small.alt { padding: 6px 7px; }
 
   /* ---------- input ---------- */
   var BLOCK = { ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, Space: 1 };
-  var quitArmT = 0;
+  var quitArmT = -1e9;
   function quitLevel() {
     var now = performance.now();
-    if (now - quitArmT < 2500) { quitArmT = 0; $("quit").classList.remove("arm"); msgEl.className = ""; showTitle(); return; }
-    quitArmT = now; $("quit").classList.add("arm"); toast("PRESS ESC AGAIN TO QUIT");
+    if (now - quitArmT < 2500) { quitArmT = -1e9; $("quit").classList.remove("arm"); msgEl.className = ""; showTitle(); return; }
+    quitArmT = now; $("quit").classList.add("arm"); toast(coarse ? "TAP AGAIN TO QUIT" : "PRESS ESC AGAIN TO QUIT");
     setTimeout(function () { if (performance.now() - quitArmT >= 2450) $("quit").classList.remove("arm"); }, 2500);
   }
   function escPress() {
     if (!overlay.hidden) {
       if (overlay.classList.contains("peeked")) { overlay.classList.remove("peeked"); $("peek").innerHTML = "&#10005;"; }
       else if (view === "levels") levelsBack();
+      else if (view === "players") showLobby();
       else if (view !== "menu") showTitle();
     } else quitLevel();
   }
+  // Called by the Android back button. Returns false on the title screen, where back should leave the app.
+  window.redlineBack = function () {
+    if (!overlay.hidden && view === "menu" && !overlay.classList.contains("peeked")) return false;
+    escPress(); return true;
+  };
   $("quit").addEventListener("click", function () { this.blur(); quitLevel(); });
   window.addEventListener("keydown", function (e) {
     if (e.code === "Escape") { if (!e.repeat) escPress(); return; }

@@ -69,9 +69,10 @@ test("a race starts and drives on every track without script errors", async (t) 
 
 /* ---------- two-player lobby ---------- */
 // The player stays parked, so the player's car only ever changes lane when the friend bumps it.
-async function raceWithFriend(t, role, mode, friend) {
+async function joinFriend(t, role) {
   const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0 }); // first track, no traffic
   await page.click("#lobbybtn");
+  await page.click("#rok"); // the lobby rules come first
   if (role === "host") {
     await page.click("#lnew");
   } else {
@@ -80,6 +81,11 @@ async function raceWithFriend(t, role, mode, friend) {
   }
   await page.clock.runFor(500);
   assert.match(await page.textContent("#lb"), /FRIEND/, "the friend should be listed in the lobby");
+  return { page, errors };
+}
+
+async function raceWithFriend(t, role, mode, friend) {
+  const { page, errors } = await joinFriend(t, role);
   await page.click("#lpick");
   await page.click(`#opts button:text-is("${mode}")`);
   await page.evaluate((f) => Object.assign(window.friend, f), friend);
@@ -133,3 +139,54 @@ for (const role of ["host", "guest"]) {
     });
   }
 }
+
+/* ---------- rules, reports and blocks ---------- */
+test("the lobby rules are shown until they are accepted", async (t) => {
+  const { page } = await openGame(t);
+  await page.click("#lobbybtn");
+  await page.click("#rback");
+  await page.click("#lobbybtn");
+  assert.equal(await page.locator("#lnew").count(), 0, "no lobby before the rules are accepted");
+  await page.click("#rok");
+  await page.click("#lback");
+  await page.click("#lobbybtn");
+  assert.ok(await page.isVisible("#lnew"), "accepted rules should not come back");
+});
+
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: a friend can be reported and blocked`, async (t) => {
+    const { page, errors } = await joinFriend(t, role);
+    await page.click("#lplay");
+    assert.match(await page.getAttribute("#plist a", "href"), /Player%20report%3A%20FRIEND/);
+    await page.click('#plist button:text-is("Block")');
+    await page.clock.runFor(500);
+    assert.doesNotMatch(await page.textContent("#card"), /FRIEND/);
+    // The friend hosts the guest's lobby, so blocking them there means leaving it.
+    assert.equal(await page.locator("#lnew").count(), role === "guest" ? 1 : 0);
+    assert.deepEqual(errors, []);
+  });
+}
+
+test("offensive driver names are refused", async (t) => {
+  const { page } = await openGame(t);
+  await page.click("#garbtn");
+  const nameAfter = async (typed) => { await page.fill("#gname", typed); await page.locator("#gname").blur(); return page.inputValue("#gname"); };
+  assert.equal(await nameAfter("KEV 86"), "KEV 86");
+  assert.equal(await nameAfter("Sh1t Driver"), "KEV 86");
+});
+
+/* ---------- Android back button ---------- */
+test("back goes up one screen and leaves the app only from the title", async (t) => {
+  const { page } = await openGame(t);
+  const back = () => page.evaluate(() => window.redlineBack());
+  assert.equal(await back(), false);
+  await page.click("#go");
+  assert.equal(await back(), true);
+  assert.equal(await back(), false, "back from the level menu should reach the title");
+  await page.click("#go");
+  await page.click("#go");
+  assert.equal(await back(), true, "the first back in a race asks for confirmation");
+  assert.ok(!(await page.isVisible("#card")));
+  assert.equal(await back(), true);
+  assert.ok(await page.isVisible("#card"));
+});

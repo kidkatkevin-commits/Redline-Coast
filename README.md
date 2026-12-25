@@ -6,6 +6,7 @@ An arcade pseudo-3D racing game that runs in the browser. Open `index.html` or p
 - Near-miss bonuses, nitro, garage with car bodies and spoilers
 - Keyboard, touch and gamepad controls (Esc to quit a run)
 - Lobbies: peer-to-peer over WebRTC (PeerJS). One player creates a lobby and shares the 4-digit code; the host must stay in it.
+- The Android app in [`android/`](android/README.md) runs the same `index.html`.
 
 ## Checks
 

@@ -28,7 +28,7 @@
   function connection(peerId, receive, next) {
     var c = emitter({ peer: peerId, open: false }), timer;
     c.send = function (m) { receive(structuredClone(m)); };
-    c.close = function () { clearInterval(timer); c.open = false; };
+    c.close = function () { clearInterval(timer); c.open = false; c.emit("close"); };
     setTimeout(function () {
       c.open = true; c.emit("open");
       timer = setInterval(function () { c.emit("data", structuredClone(next())); }, UPDATE_MS);
