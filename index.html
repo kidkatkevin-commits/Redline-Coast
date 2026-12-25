@@ -28,7 +28,7 @@ body { background: var(--bg); color: var(--ink); overflow: hidden; font-family: 
 .hud-top { padding-top: 40px; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .stat { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .stat.center { align-items: center; }
-.stat.right { align-items: flex-end; }
+.stat.right { align-items: flex-end; position: relative; }
 .lbl { font-size: clamp(8px, 1.5vw, 11px); letter-spacing: 0.08em; color: var(--amber); text-shadow: 2px 2px 0 #000; }
 .val { font-family: var(--num); font-style: italic; font-weight: 700; font-size: clamp(30px, 6vw, 56px); line-height: 1; color: var(--ink); text-shadow: 3px 3px 0 #000, 0 0 18px rgba(255, 61, 110, 0.45); font-variant-numeric: tabular-nums; }
 .val.low { color: var(--hot); animation: blink 0.5s steps(2) infinite; }
@@ -133,8 +133,9 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .prow .rep, .rules a { color: var(--cyan); padding: 10px 0; }
 .rules { display: flex; flex-direction: column; gap: 10px; text-align: left; }
 .lbhint { text-align: center; color: var(--amber); font-size: 9px; line-height: 1.8; padding: 6px; }
-#board { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; margin-top: 4px; }
+#board { position: absolute; top: 100%; right: 0; white-space: nowrap; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; margin-top: 4px; }
 #board:empty { display: none; }
+@media (max-height: 420px) { #board { gap: 2px; } #board .brow { padding: 1px 6px; } }
 .brow { display: flex; gap: 8px; align-items: center; font-size: clamp(7px, 1.4vw, 9px); color: var(--ink); text-shadow: 2px 2px 0 #000; background: rgba(13, 10, 31, 0.55); padding: 3px 6px; }
 .brow.me { color: var(--amber); }
 .brow.first { outline: 1px solid var(--amber); }
@@ -586,7 +587,7 @@ button.small.alt { padding: 6px 7px; }
   var lastPenalty = 0, crashToast = false, shake = 0, flash = 0, cdT = 0, lastCd = 0, overT = 0, demoT = 0, bounce = 0, braking_ = false;
   var bgA = 0, bgB = 0, best = 0, prevP = 0, view = "menu";
   var nmCombo = 0, nmTimer = 0, nmCount = 0;
-  var runD = 0, newBest = false; // runD: distance driven this race, so laps are runD / trackLength
+  var runD = 0, runLen = 1, newBest = false; // distance driven this race and the length of its lap, so laps are runD / runLen
   var raceId = 0, goAt = 0; // a lobby race: its id, and when the light goes green on the host's clock
   try { best = parseInt(localStorage.getItem("redline-best") || "0", 10) || 0; } catch (e) { best = 0; }
 
@@ -597,7 +598,7 @@ button.small.alt { padding: 6px 7px; }
     position = segL * 2; playerX = 0; speed = 0; steerVis = 0;
     score = 0; nextSec = 5000; timeLeft = DIFFS[runDf].start; cps = 0; nitro = 1; boost = 0; shake = 0; flash = 0; overT = 0;
     resetCars();
-    prevP = runD = wrapPos(position + playerZ, trackLength);
+    prevP = runD = wrapPos(position + playerZ, trackLength); runLen = trackLength;
     gateArmed = [true, true];
     nmCombo = 0; nmTimer = 0; nmCount = 0; xpMates = 0;
   }
@@ -804,7 +805,7 @@ button.small.alt { padding: 6px 7px; }
     if (hudCache.low !== low) { hudCache.low = low; te.classList.toggle("low", low); }
     setText("score", String(q ? num(q.s) : Math.floor(score)));
     setText("cp", String(q ? num(q.cp) : cps));
-    setText("lap", "LAP " + (Math.floor(q ? clamp(+q.lp || 0, 0, 999) : runD / trackLength) + 1));
+    setText("lap", "LAP " + (Math.floor(q ? clamp(+q.lp || 0, 0, 999) : runD / runLen) + 1));
     setText("kmh", String(Math.round(speed / maxSpeed * 300)));
     $("nbar").style.transform = "scaleX(" + (q ? clamp(+q.ni || 0, 0, 1) : nitro).toFixed(3) + ")";
     if (hudCache.nact !== nitroOn) { hudCache.nact = nitroOn; $("nbox").classList.toggle("active", nitroOn); }
@@ -869,7 +870,7 @@ button.small.alt { padding: 6px 7px; }
     if (from) takeCfg(from);
     else {
       var ns = nextSeed();
-      if (ns !== cfg.ls) { cfg.ls = ns; cfgTs = Date.now(); }
+      if (ns !== cfg.ls) { cfg.ls = ns; cfgTs = Math.max(clock(), cfgTs + 1); }
     }
     stopWatch(); results = {}; endedAt = 0;
     raceId = from ? from.go : 1 + Math.floor(Math.random() * SEED_MAX);
@@ -900,7 +901,7 @@ button.small.alt { padding: 6px 7px; }
     });
   }
   function followStart() {
-    if (!lobby || (state === "race") || (state !== "count" && ["menu", "levels", "lobby", "over", "race", "watch"].indexOf(view) < 0)) return;
+    if (!lobby || (state === "race") || (state !== "count" && (view === "players" || view === "rules"))) return;
     var ps = racers();
     for (var i = 0; i < ps.length; i++) {
       var pr = ps[i].presence, left = pr.ga - clock();
@@ -963,13 +964,14 @@ button.small.alt { padding: 6px 7px; }
   function setCfg(patch) {
     var tf = cfg.tf;
     Object.keys(patch).forEach(function (k) { cfg[k] = patch[k]; });
-    cfgTs = Date.now();
+    cfgTs = Math.max(clock(), cfgTs + 1); // the latest change wins, so it has to beat the one it replaces
     try { localStorage.setItem("redline-cfg", JSON.stringify(cfg)); } catch (e) {}
     applyCfg(tf);
     pushPresence();
   }
   function applyCfg(oldTf) {
-    if (state === "title" || state === "over") { if (loadedKey !== worldKey()) loadTrack(); else if (cfg.tf !== oldTf) resetCars(); }
+    // keep this race's road while friends are still on it, because you can watch them
+    if (state === "title" || (state === "over" && !(lobby && raceId && !endedAt))) { if (loadedKey !== worldKey()) loadTrack(); else if (cfg.tf !== oldTf) resetCars(); }
     renderOpts($("opts")); renderNext();
   }
   function adoptCfg() {
@@ -1436,7 +1438,8 @@ button.small.alt { padding: 6px 7px; }
   /* ---------- peer-to-peer rooms (used when Claude's room service is not available) ---------- */
   // The player who creates a lobby is the host. Everyone else connects straight to the host over WebRTC (PeerJS),
   // and the host shares the roster back out. The free PeerJS broker is only used to introduce the browsers.
-  var P2P_PREFIX = "redline-coast-v1-";
+  // Change the number whenever lobbies stop working with older versions of the game, so that the two cannot meet.
+  var P2P_PREFIX = "redline-coast-v2-";
   var BROKER_ERRORS = { network: 1, disconnected: 1, "server-error": 1, "socket-error": 1, "socket-closed": 1 };
   function p2pAvailable() { return typeof window.Peer === "function"; }
   var p2pApi = {
@@ -1446,7 +1449,7 @@ button.small.alt { padding: 6px 7px; }
       return new Promise(function (resolve, reject) {
         if (!p2pAvailable()) { reject(new Error("nopeer")); return; }
         var settled = false, peer, hostConn = null, conns = {}, roster = {}, mine = {}, list = [], heard = {}, cbs = [], closers = [], closed = false, isHost = false;
-        var sentAt = 0, sendT = 0, times = [], offset = 0;
+        var sentAt = 0, sendT = 0, times = [], offset = 0, asked = 0, silent = 0, quiet = {}, MAX_SILENT = 10; // checks in a row, 3 seconds apart, without a word from the other side
         function fail(m) { if (settled) return; settled = true; clearTimeout(timer); try { peer.destroy(); } catch (e) {} reject(new Error(m)); }
         var timer = setTimeout(function () { fail("timeout"); }, 12000);
         // Note when each player's position was last sent. The list is resent whenever anyone sends anything, so its arrival alone says nothing.
@@ -1475,10 +1478,20 @@ button.small.alt { padding: 6px 7px; }
           Object.keys(conns).forEach(function (id) { try { conns[id].send(msg); } catch (e) {} });
         }
         // Guests ask the host for the time, so that a countdown ends at the same moment for everyone. The quickest answer is the most accurate.
+        function lost() {
+          if (closed) return;
+          closed = true; closers.slice().forEach(function (f) { try { f(); } catch (e) {} });
+        }
+        function dropSilent() {
+          if (closed) return;
+          Object.keys(conns).forEach(function (id) { quiet[id] = (quiet[id] || 0) + 1; if (quiet[id] > MAX_SILENT) { delete quiet[id]; conns[id].close(); } });
+          setTimeout(dropSilent, 3000);
+        }
         function askTime() {
           if (closed) return;
+          if (++asked > 6 && ++silent > MAX_SILENT) { lost(); return; }
           if (hostConn.open) { try { hostConn.send({ t: "c", c: Date.now() }); } catch (e) {} }
-          setTimeout(askTime, times.length < 5 ? 200 : 3000);
+          setTimeout(askTime, asked < 6 ? 200 : 3000);
         }
         function gotTime(m) {
           var now = Date.now(); if (!isFinite(m.c) || !isFinite(m.h)) return;
@@ -1511,11 +1524,15 @@ button.small.alt { padding: 6px 7px; }
           if (create) {
             peer = new window.Peer(hostId);
             peer.on("open", function () {
-              isHost = true; list = snapshot(); done();
+              isHost = true; list = snapshot(); done(); dropSilent();
               peer.on("connection", function (c) {
-                if (Object.keys(conns).length >= 7) { c.on("open", function () { try { c.close(); } catch (e) {} }); return; }
+                if (Object.keys(conns).length >= 7) {
+                  c.on("open", function () { try { c.send({ t: "full" }); } catch (e) {} setTimeout(function () { try { c.close(); } catch (e) {} }, 1000); });
+                  return;
+                }
                 c.on("open", function () { conns[c.peer] = c; roster[c.peer] = roster[c.peer] || {}; broadcast(); });
                 c.on("data", function (m) {
+                  quiet[c.peer] = 0;
                   if (m && m.t === "c") { try { c.send({ t: "c", c: m.c, h: Date.now() }); } catch (e) {} return; }
                   if (!m || m.t !== "p" || !m.d || typeof m.d !== "object") return;
                   var r = roster[c.peer] || (roster[c.peer] = {});
@@ -1538,14 +1555,19 @@ button.small.alt { padding: 6px 7px; }
             peer = new window.Peer();
             peer.on("open", function () {
               hostConn = peer.connect(hostId, { reliable: true });
-              hostConn.on("open", function () { askTime(); done(); });
-              hostConn.on("data", function (m) { if (m && m.t === "c") gotTime(m); else if (m && m.t === "r" && Array.isArray(m.l)) { list = m.l; notify(); } });
-              hostConn.on("close", function () { if (!closed) { closed = true; closers.slice().forEach(function (f) { try { f(); } catch (e) {} }); } });
+              hostConn.on("open", askTime);
+              hostConn.on("data", function (m) {
+                silent = 0;
+                if (m && m.t === "c") { gotTime(m); done(); }
+                else if (m && m.t === "full") fail("full");
+                else if (m && m.t === "r" && Array.isArray(m.l)) { list = m.l; notify(); done(); }
+              });
+              hostConn.on("close", function () { if (settled) lost(); else fail("error"); });
             });
             peer.on("error", function (e) {
               if (!settled) fail(e && e.type === "peer-unavailable" ? "nolobby" : "error");
               else if (BROKER_ERRORS[e && e.type]) return; // the direct link to the host does not need the broker
-              else if (!closed) { closed = true; closers.slice().forEach(function (f) { try { f(); } catch (x) {} }); }
+              else lost();
             });
           }
         } catch (e) { fail("error"); }
@@ -1571,7 +1593,7 @@ button.small.alt { padding: 6px 7px; }
   }
   function setStatus(st) { statusName = st; pushPresence(); }
   function clock() { return lobby && lobby.now ? lobby.now() : Date.now(); }
-  function lapsDone() { return Math.round(runD / trackLength * 1e4) / 1e4; }
+  function lapsDone() { return Math.round(runD / runLen * 1e4) / 1e4; }
   function lapText(n) { return n.toFixed(1) + (n.toFixed(1) === "1.0" ? " LAP" : " LAPS"); }
   function livePush(dt) {
     if (!lobby || state !== "race") return;
@@ -1656,7 +1678,7 @@ button.small.alt { padding: 6px 7px; }
   function joinLobby(code, create) {
     return roomApi.join("rc-" + code, !!create).then(function (r) {
       if (lobby) leaveLobby();
-      lobby = r; lobbyCode = code; lobbyBest = 0; statusName = "menu"; cfgTs = 0; joinedAt = Date.now();
+      lobby = r; lobbyCode = code; lobbyBest = 0; statusName = "menu"; cfgTs = 0; joinedAt = create ? 0 : Date.now(); // until someone changes something, the host's settings count
       unPeers = r.onPeers(function () { adoptCfg(); followStart(); renderNext(); renderBoard($("lb")); renderGo(); }, function () {
         leaveLobby(); toast("LOBBY CLOSED");
         if (view === "lobby") { showLobby(); if ($("lmsg")) $("lmsg").textContent = "The lobby closed. The host left or the connection dropped."; } else renderOpts($("opts"));
@@ -1683,7 +1705,7 @@ button.small.alt { padding: 6px 7px; }
     if (lobby.hostId === id) leaveLobby();
   }
   function collectRows() {
-    var rows = [{ name: myName, col: [carRGB.r, carRGB.g, carRGB.b], s: Math.floor(score), b: lobbyBest, st: statusName, lp: runD / trackLength, id: "me", go: raceId, me: true }];
+    var rows = [{ name: myName, col: [carRGB.r, carRGB.g, carRGB.b], s: Math.floor(score), b: lobbyBest, st: statusName, lp: runD / runLen, id: "me", go: raceId, me: true }];
     if (!lobby) return rows;
     var ps = others();
     for (var i = 0; i < ps.length; i++) {
@@ -1798,7 +1820,7 @@ button.small.alt { padding: 6px 7px; }
       }
       f.v = v; f.pr = pr; f.peer = p.peer; f.name = playerName(p); f.lead = 0;
       if (typeof pr.lp === "number") {
-        f.lead = pr.lp + v * age / trackLength - runD / trackLength; // laps ahead of you
+        f.lead = pr.lp + v * age / trackLength - runD / runLen; // laps ahead of you
         if (state === "race" && -f.lead >= f.up + 1) { f.up = Math.floor(-f.lead); toast("YOU LAPPED " + f.name); }
         if (state === "race" && f.lead >= f.down + 1) { f.down = Math.floor(f.lead); toast(f.name + " LAPPED YOU"); }
       }
@@ -1903,7 +1925,7 @@ button.small.alt { padding: 6px 7px; }
         var m = $("lmsg"); if (!m) return;
         var why = err && err.message;
         if (create && why === "taken" && (tries || 0) < 5) { tryJoin(newCode(), true, (tries || 0) + 1); return; }
-        m.textContent = why === "nolobby" ? "No lobby with that code. Check the code, and the host must have it open." : (why === "timeout" ? "Timed out. Check your connection and try again." : "Could not connect. Try again in a moment.");
+        m.textContent = why === "full" ? "That lobby is full. A lobby holds 8 players." : why === "nolobby" ? "No lobby with that code. Check the code. The host must have it open, and you both need the latest version of the game." : (why === "timeout" ? "Timed out. Check your connection and try again." : "Could not connect. Try again in a moment.");
       });
     }
     $("ljoin").addEventListener("click", function () { tryJoin($("pcode").value, false); });
@@ -2480,6 +2502,7 @@ button.small.alt { padding: 6px 7px; }
     var tg = e.target && e.target.tagName;
     if (tg === "INPUT" || tg === "TEXTAREA" || (tg === "BUTTON" && !overlay.hidden)) return;
     if (BLOCK[e.code]) e.preventDefault();
+    if (e.repeat && e.code === "Enter") return;
     if (!overlay.hidden && view === "levels" && e.code === "Enter") { startGame(); return; }
     if (state === "title" && (e.code === "Enter" || e.code === "Space")) { if (!overlay.hidden && view === "menu") { e.preventDefault(); showLevels(); } return; }
     if (state === "over" && !overlay.hidden && e.code === "Enter") { startGame(); return; }
@@ -2492,7 +2515,10 @@ button.small.alt { padding: 6px 7px; }
     }
     keys[e.code] = true;
   });
-  window.addEventListener("keyup", function (e) { keys[e.code] = false; });
+  window.addEventListener("keyup", function (e) {
+    if (keys[e.code]) e.preventDefault(); // a key held since the race must not press the button that is focused now
+    keys[e.code] = false;
+  });
 
   /* ---------- gamepad ---------- */
   var pad = { ax: 0, gas: false, brk: false, nit: false }, padPrev = {}, padSeen = false;
