@@ -1,0 +1,520 @@
+"use strict";
+// Runs index.html in headless Chromium. Time is simulated, so results do not depend on how fast the machine is.
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+const GAME = path.join(__dirname, "..", "index.html");
+const FAKE_PEER = path.join(__dirname, "fake-peer.js");
+const URL = "http://redline.test/";
+const COUNTDOWN_MS = 4500;
+
+let browser;
+before(async () => { browser = await chromium.launch(); });
+after(async () => { if (browser) await browser.close(); });
+
+async function openGame(t, cfg) {
+  const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+  t.after(() => page.close());
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.stack || String(e)));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  await page.route("**/*", (route) => {
+    const url = route.request().url();
+    if (url === URL) return route.fulfill({ path: GAME });
+    if (url.includes("peerjs")) return route.fulfill({ path: FAKE_PEER });
+    return route.fulfill({ status: 204 }); // web fonts and anything else: stay offline
+  });
+  if (cfg) await page.addInitScript((c) => localStorage.setItem("redline-cfg", JSON.stringify(c)), cfg);
+  await page.clock.install();
+  await page.goto(URL);
+  await page.clock.runFor(1000); // the lobby becomes available shortly after load
+  return { page, errors };
+}
+
+const hudNumber = async (page, id) => Number(await page.textContent("#" + id));
+
+/* ---------- page and races ---------- */
+test("the page loads and shows the menu without script errors", async (t) => {
+  const { page, errors } = await openGame(t);
+  assert.ok(await page.isVisible("#go"), "the start button should be visible");
+  assert.deepEqual(errors, []);
+});
+
+test("a race starts and drives on every track without script errors", async (t) => {
+  const { page, errors } = await openGame(t);
+  await page.click("#go"); // title screen to level select
+  const trackButtons = page.locator("#opts .optrow").first().locator("button");
+  const tracks = await trackButtons.allTextContents();
+  assert.ok(tracks.length > 0, "the menu should list tracks");
+  for (let i = 0; i < tracks.length; i++) {
+    await trackButtons.nth(i).click();
+    await page.click("#go");
+    await page.clock.runFor(COUNTDOWN_MS);
+    assert.ok(await page.isHidden("#overlay"), `${tracks[i]}: the menu should close for the race`);
+    const timeAtStart = await hudNumber(page, "time");
+    await page.keyboard.down("ArrowUp");
+    await page.clock.runFor(2000);
+    assert.ok(await hudNumber(page, "kmh") > 0, `${tracks[i]}: the car should move under throttle`);
+    assert.ok(await hudNumber(page, "time") < timeAtStart, `${tracks[i]}: the race clock should run down`);
+    await page.keyboard.up("ArrowUp");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.click("#go");
+    assert.ok(await page.isVisible("#opts"), `${tracks[i]}: pressing Esc twice should return to the menu`);
+    assert.deepEqual(errors, [], tracks[i]);
+  }
+});
+
+test("nitro drains at a rate that makes a full tank last about four and a half seconds", async (t) => {
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0 });
+  const tank = () => page.evaluate(() => new DOMMatrix(document.getElementById("nbar").style.transform).a);
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.keyboard.down("ArrowUp");
+  await page.clock.runFor(1500); // slow enough to stay on the road without steering
+  const before = await tank();
+  await page.keyboard.down("Space");
+  await page.clock.runFor(1000);
+  const used = before - await tank();
+  assert.ok(used > 0.2 && used < 0.24, `one second of nitro used ${used} of the tank`);
+  assert.deepEqual(errors, []);
+});
+
+/* ---------- two-player lobby ---------- */
+// The player stays parked, so the player's car only ever changes lane when the friend bumps it.
+async function joinFriend(t, role) {
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0 }); // first track, no traffic
+  await page.click("#lobbybtn");
+  await page.click("#rok"); // the lobby rules come first
+  if (role === "host") {
+    await page.click("#lnew");
+  } else {
+    await page.fill("#pcode", "1234");
+    await page.click("#ljoin");
+  }
+  await page.clock.runFor(500);
+  assert.match(await page.textContent("#lb"), /FRIEND/, "the friend should be listed in the lobby");
+  return { page, errors };
+}
+
+async function raceWithFriend(t, role, mode, friend) {
+  const { page, errors } = await joinFriend(t, role);
+  await page.click("#lpick");
+  await page.click(`#opts button:text-is("${mode}")`);
+  await page.evaluate((f) => Object.assign(window.friend, f), friend);
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS + 2000);
+  assert.deepEqual(errors, []);
+  const { player, lane } = await page.evaluate(() => window.friend);
+  assert.equal(player.st, "racing", "the player should be racing");
+  return { page, errors, player, lane };
+}
+
+// The friend's car is bright green, a color nothing else on the first track uses.
+function friendPixels(page) {
+  return page.evaluate(() => {
+    const cv = document.getElementById("c");
+    const d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 90 && d[i + 1] > 150 && d[i + 2] < 90) n++;
+    return n;
+  });
+}
+
+// Both roles matter: the game builds its list of players differently for the host and for a guest.
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}, ghost mode: a friend ahead is visible`, async (t) => {
+    const { page } = await raceWithFriend(t, role, "GHOST", { gap: 1500, x: 0.5, v: 600 });
+    assert.ok(await friendPixels(page) > 20, "the friend's car should be drawn on the road");
+    await page.evaluate(() => { window.friend.gap = -3000; });
+    await page.clock.runFor(500);
+    assert.equal(await friendPixels(page), 0, "a friend behind the player should not be drawn");
+  });
+
+  test(`lobby as ${role}, ghost mode: a friend in the same spot does not collide`, async (t) => {
+    const { player, lane } = await raceWithFriend(t, role, "GHOST", { gap: 0, x: 0.1, v: 600 });
+    assert.equal(player.x, lane, "the player's car should not be pushed");
+  });
+
+  test(`lobby as ${role}, solid mode: a friend in the same spot collides`, async (t) => {
+    const { player, lane } = await raceWithFriend(t, role, "SOLID", { gap: 0, x: 0.1, v: 600 });
+    assert.ok(player.x < lane, `the player's car should be pushed left, away from the friend (x is ${player.x})`);
+  });
+
+  for (const [where, friend] of [
+    ["far ahead", { gap: 1500, x: 0.1, v: 600 }],
+    ["far behind", { gap: -1500, x: 0.1, v: 600 }],
+    ["alongside in another lane", { gap: 0, x: 0.8, v: 600 }]
+  ]) {
+    test(`lobby as ${role}, solid mode: a friend ${where} does not collide`, async (t) => {
+      const { player, lane } = await raceWithFriend(t, role, "SOLID", friend);
+      assert.equal(player.x, lane, "the player's car should not be pushed");
+    });
+  }
+}
+
+const rows = (page, sel) => page.locator(sel).allTextContents();
+
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: when a friend presses Start, the player starts too`, async (t) => {
+    const { page, errors } = await joinFriend(t, role);
+    await page.evaluate(() => {
+      const more = window.friend.more = { st: "ready", go: 12345, ga: Date.now() + 3000, tk: 2, tf: 0, sd: 0, df: 1, wx: 1, ly: 1, ls: 7, ts: Date.now(), j: 1 };
+      setTimeout(() => { delete more.st; }, 3000);
+    });
+    await page.clock.runFor(2800);
+    let me = await page.evaluate(() => window.friend.player);
+    assert.deepEqual([me.st, me.go, me.rk], ["ready", 12345, 2], "same race and track, still counting down");
+    await page.clock.runFor(500);
+    me = await page.evaluate(() => window.friend.player);
+    assert.equal(me.st, "racing", "the light should be green");
+    assert.deepEqual(errors, []);
+  });
+
+  test(`lobby as ${role}: the score list puts the highest score first and shows laps`, async (t) => {
+    const { page } = await raceWithFriend(t, role, "GHOST", { gap: 1500, x: 0.5, v: 0, more: { s: 900, lp: 1.2 } });
+    let list = await rows(page, "#board .brow");
+    assert.match(list[0], /FRIEND.*L2.*900/);
+    await page.evaluate(() => { window.friend.more = { s: 0, lp: 0 }; });
+    await page.keyboard.down("ArrowUp");
+    await page.clock.runFor(3000);
+    list = await rows(page, "#board .brow");
+    assert.doesNotMatch(list[0], /FRIEND/);
+    assert.match(list[1], /FRIEND/);
+  });
+
+  test(`lobby as ${role}: results wait for the last racer, then show laps and scores`, async (t) => {
+    const { page, errors } = await raceWithFriend(t, role, "GHOST", { gap: 1500, x: 0.5, v: 0 });
+    // The player stays parked, so their clock runs out after 40 seconds.
+    await page.evaluate(() => { const go = window.friend.player.go; window.friend.more = { go, st: "racing", s: 4321, lp: 2.3, rk: 0, z: 9000, x: 0, v: 0 }; setInterval(() => { window.friend.more.at = Date.now(); }, 100); });
+    await page.clock.runFor(42000);
+    assert.ok(await page.isVisible("#watch"), "the player should be watching the friend");
+    await page.click("#wres");
+    assert.match(await page.textContent("#resnote"), /WAITING/);
+    assert.ok(await page.isDisabled("#go"), "the next race waits for the friend");
+    await page.evaluate(() => { window.friend.more.st = "done"; });
+    await page.clock.runFor(1000);
+    assert.equal(await page.textContent("#resnote"), "FRIEND WINS!");
+    assert.match((await rows(page, "#res .lrow"))[0], /1\. FRIEND.*2\.3 LAPS.*4321/);
+    await page.clock.runFor(5000);
+    assert.ok(await page.isEnabled("#go"));
+    assert.deepEqual(errors, []);
+  });
+}
+
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: a player who is out watches the friend until they finish`, async (t) => {
+    const { page, errors } = await raceWithFriend(t, role, "GHOST", { gap: 1500, x: 0.5, v: 0 });
+    await page.evaluate(() => {
+      const go = window.friend.player.go;
+      window.friend.more = { go, st: "racing", s: 4321, tl: 17, cp: 3, lp: 2.3, rk: 0, z: 9000, x: 0, v: 6000, tr: [9800, 0, 0, 1, 0] };
+      setInterval(() => { window.friend.more.at = Date.now(); }, 100);
+    });
+    await page.clock.runFor(42000);
+    assert.match(await page.textContent("#wname"), /WATCHING FRIEND/);
+    assert.deepEqual([await hudNumber(page, "time"), await hudNumber(page, "score"), await hudNumber(page, "cp")], [17, 4321, 3], "the friend's numbers");
+    const me = await page.evaluate(() => window.friend.player);
+    assert.ok(me.wt, "the friend should be told they are being watched");
+    assert.equal(me.s, 0, "watching must not change the player's own score");
+    await page.evaluate(() => { window.friend.more.st = "done"; });
+    await page.clock.runFor(1000);
+    assert.ok(await page.isHidden("#watch"));
+    assert.equal(await page.textContent("#resnote"), "FRIEND WINS!");
+    assert.deepEqual(errors, []);
+  });
+}
+
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: a level picked during someone's results does not change them`, async (t) => {
+    const { page, errors } = await raceWithFriend(t, role, "GHOST", { gap: 1500, x: 0.5, v: 0 });
+    await page.keyboard.down("ArrowUp");
+    await page.clock.runFor(20000);
+    await page.keyboard.up("ArrowUp");
+    await page.evaluate(() => { window.friend.more = { st: "done", go: window.friend.player.go, s: 1, lp: 0.1 }; });
+    await page.clock.runFor(60000);
+    const laps = async () => (await rows(page, "#res .lrow")).find((r) => r.includes("(YOU)")).match(/[\d.]+ LAPS?/)[0];
+    const before = await laps();
+    await page.evaluate(() => Object.assign(window.friend.more, { tk: 8, tf: 0, sd: 0, ts: Date.now() + 1e6, j: 1 }));
+    await page.clock.runFor(1000);
+    assert.equal(await page.evaluate(() => window.friend.player.tk), 0, "the player has not picked a level themselves");
+    assert.equal(await laps(), before);
+    assert.deepEqual(errors, []);
+  });
+}
+
+test("letting go of nitro on the results screen does not start a new race", async (t) => {
+  const { page } = await openGame(t, { tk: 0, tf: 0, sd: 0 });
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.keyboard.down("Space");
+  await page.clock.runFor(42000);
+  await page.keyboard.down("Space"); // the key repeats while it is held
+  await page.keyboard.up("Space");
+  assert.ok(await page.isVisible("#res"));
+  await page.keyboard.press("Space");
+  assert.ok(await page.isHidden("#overlay"), "a new press should start the next race");
+});
+
+test("solo results show laps and total score", async (t) => {
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0 });
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS + 42000);
+  const list = await rows(page, "#res .lrow");
+  assert.equal(list.length, 1);
+  assert.match(list[0], /0\.0 LAPS0$/);
+  assert.ok(await page.isEnabled("#go"));
+  assert.deepEqual(errors, []);
+});
+
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: a friend can start a race on the last track in the list`, async (t) => {
+    const { page, errors } = await joinFriend(t, role);
+    const last = await page.evaluate(async () => {
+      const html = await (await fetch(location.href)).text(), more = window.friend.more;
+      const tk = html.match(/^      name: "/gm).length - 1;
+      Object.assign(more, { st: "ready", go: 12345, ga: Date.now() + 3000, tk, tf: 0, sd: 0, df: 1, wx: 1, ly: 0, ls: 7, ts: Date.now(), j: 1 });
+      return tk;
+    });
+    await page.clock.runFor(1000);
+    const me = await page.evaluate(() => window.friend.player);
+    assert.deepEqual([me.st, me.rk, me.rl], ["ready", last, 7], "same track and same road as the friend");
+    assert.deepEqual(errors, []);
+  });
+}
+
+test("Speedway laps are short, and each one adds time", async (t) => {
+  const { page, errors } = await joinFriend(t, "host"); // in a lobby the page reports its lane, so the test can steer
+  await page.click("#lpick");
+  await page.click('#opts button:has-text("SPEEDWAY")');
+  await page.click('#opts button:text-is("SET TRACK")');
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.keyboard.down("ArrowUp");
+  let before = await hudNumber(page, "time"), gained = false, steps = 0;
+  while (steps++ < 80 && !gained) {
+    const { x } = await page.evaluate(() => window.friend.player);
+    await page.keyboard[x > 0 ? "down" : "up"]("ArrowLeft");
+    await page.clock.runFor(200);
+    const now = await hudNumber(page, "time");
+    gained = now > before; before = now;
+  }
+  assert.ok(gained, "a lap from a standing start should take under 16 seconds");
+  await page.clock.runFor(500); // the finish line stands just before the point where the lap count goes up
+  assert.equal(await page.textContent("#lap"), "LAP 2");
+  assert.equal(await hudNumber(page, "cp"), 1, "one finish line per lap");
+  assert.deepEqual(errors, []);
+});
+
+/* ---------- rules, reports and blocks ---------- */
+test("the lobby rules are shown until they are accepted", async (t) => {
+  const { page } = await openGame(t);
+  await page.click("#lobbybtn");
+  await page.click("#rback");
+  await page.click("#lobbybtn");
+  assert.equal(await page.locator("#lnew").count(), 0, "no lobby before the rules are accepted");
+  await page.click("#rok");
+  await page.click("#lback");
+  await page.click("#lobbybtn");
+  assert.ok(await page.isVisible("#lnew"), "accepted rules should not come back");
+});
+
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: a friend can be reported and blocked`, async (t) => {
+    const { page, errors } = await joinFriend(t, role);
+    await page.click("#lplay");
+    assert.match(await page.getAttribute("#plist a", "href"), /Player%20report%3A%20FRIEND/);
+    await page.click('#plist button:text-is("Block")');
+    await page.clock.runFor(500);
+    assert.doesNotMatch(await page.textContent("#card"), /FRIEND/);
+    // The friend hosts the guest's lobby, so blocking them there means leaving it.
+    assert.equal(await page.locator("#lnew").count(), role === "guest" ? 1 : 0);
+    assert.deepEqual(errors, []);
+  });
+}
+
+test("offensive driver names are refused", async (t) => {
+  const { page } = await openGame(t);
+  await page.click("#garbtn");
+  const nameAfter = async (typed) => { await page.fill("#gname", typed); await page.locator("#gname").blur(); return page.inputValue("#gname"); };
+  assert.equal(await nameAfter("KEV 86"), "KEV 86");
+  for (const bad of ["Sh1t Driver", "FVCK", "555 123 4567"]) assert.equal(await nameAfter(bad), "KEV 86", bad);
+  assert.match(await page.textContent("#card"), /PICK ANOTHER NAME/);
+  for (const fine of ["MATSUSHITA", "THERAPIST", "SCUNTHORPE"]) assert.equal(await nameAfter(fine), fine);
+});
+
+/* ---------- player levels ---------- */
+const savedXp = (page) => page.evaluate(() => Number(localStorage.getItem("redline-xp")));
+
+// Drives until the clock runs out and returns the final score.
+async function finishRace(page) {
+  await page.keyboard.down("ArrowUp");
+  for (let i = 0; i < 40 && !(await page.isVisible("#res")); i++) await page.clock.runFor(5000);
+  await page.keyboard.up("ArrowUp");
+  return hudNumber(page, "score");
+}
+
+test("a solo race adds its score to XP once, and the level survives a reload", async (t) => {
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0, df: 2, ly: 1 });
+  assert.match(await page.textContent("#xp"), /LEVEL 1.*0 \/ 50,000 XP/);
+  await page.evaluate(() => localStorage.setItem("redline-xp", "49999"));
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  const score = await finishRace(page);
+  assert.ok(score > 0);
+  assert.equal(await savedXp(page), 49999 + score);
+  assert.match(await page.textContent("#xp"), /LEVEL UP!.*LEVEL 2.*\/ 75,000 XP/);
+  await page.click("#menubtn");
+  assert.equal(await savedXp(page), 49999 + score, "leaving the results must not add the score again");
+  await page.reload();
+  assert.match(await page.textContent("#xp"), /LEVEL 2/);
+  assert.deepEqual(errors, []);
+});
+
+test("a race that is quit still adds its score", async (t) => {
+  const { page } = await openGame(t, { tk: 0, tf: 0, sd: 0 });
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.keyboard.down("ArrowUp");
+  await page.clock.runFor(4000);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const xp = await savedXp(page);
+  assert.ok(xp > 0);
+  assert.equal(xp, await hudNumber(page, "score"));
+});
+
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: racing with one friend gives 1.1 times the XP`, async (t) => {
+    const { page, errors } = await joinFriend(t, role);
+    await page.click("#go");
+    await page.clock.runFor(COUNTDOWN_MS);
+    const score = await finishRace(page);
+    assert.equal(await savedXp(page), Math.round(score * 11 / 10));
+    assert.match(await page.textContent("#xp"), /1\.1x LOBBY BONUS/);
+    assert.deepEqual(errors, []);
+  });
+}
+
+/* ---------- Android back button ---------- */
+test("back goes up one screen and leaves the app only from the title", async (t) => {
+  const { page } = await openGame(t);
+  const back = () => page.evaluate(() => window.redlineBack());
+  assert.equal(await back(), false);
+  await page.click("#go");
+  assert.equal(await back(), true);
+  assert.equal(await back(), false, "back from the level menu should reach the title");
+  await page.click("#go");
+  await page.click("#go");
+  assert.equal(await back(), true, "the first back in a race pauses it");
+  assert.ok(await page.isVisible("#presume"));
+  assert.equal(await back(), true);
+  assert.ok(await page.isVisible("#go"), "the second back quits to the title");
+});
+
+/* ---------- pause, saved settings and phones ---------- */
+async function startSolo(page) {
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+}
+
+test("a solo race pauses, resumes after a short count, and stops when the page is hidden", async (t) => {
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0 });
+  await startSolo(page);
+  await page.keyboard.press("p");
+  assert.ok(await page.isVisible("#presume"));
+  const before = await page.textContent("#time");
+  await page.clock.runFor(5000);
+  assert.equal(await page.textContent("#time"), before, "the clock should stand still while paused");
+  await page.click("#presume");
+  await page.clock.runFor(2000);
+  assert.equal(await page.textContent("#time"), before, "the clock should wait for the count");
+  await page.clock.runFor(4000);
+  assert.ok(Number(await page.textContent("#time")) < Number(before), "the clock should run again");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  assert.ok(await page.isVisible("#presume"), "leaving the page should pause");
+  assert.deepEqual(errors, []);
+});
+
+test("quitting a race keeps a new best score", async (t) => {
+  const { page } = await openGame(t, { tk: 0, tf: 0, df: 1, ly: 1 });
+  await startSolo(page);
+  await page.keyboard.down("ArrowUp");
+  await page.clock.runFor(8000);
+  const score = await hudNumber(page, "score");
+  await page.keyboard.press("p");
+  await page.click("#pquit");
+  assert.ok(score > 0);
+  assert.ok(Number(await page.evaluate(() => localStorage.getItem("redline-best2-0-0"))) >= score);
+});
+
+test("mute is remembered", async (t) => {
+  const { page } = await openGame(t);
+  await page.click("#snd");
+  await page.reload();
+  await page.clock.runFor(100);
+  assert.match(await page.getAttribute("#snd", "class"), /off/);
+});
+
+test("the menu appears while the font and lobby downloads hang", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.route("**/*", (route) => { if (route.request().url() === URL) return route.fulfill({ path: GAME }); });
+  await page.goto(URL, { waitUntil: "commit" });
+  await page.waitForSelector("#go", { timeout: 5000 });
+});
+
+test("an upright phone gets an unstretched picture, and a thumb can slide between the steering buttons", async (t) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.route("**/*", (route) => route.request().url() === URL ? route.fulfill({ path: GAME }) : route.fulfill({ status: 204 }));
+  await page.goto(URL);
+  const [w, h] = await page.evaluate(() => { const c = document.getElementById("c"); return [c.width, c.height]; });
+  assert.ok(Math.abs(w / h - 390 / 844) < 0.01, `canvas is ${w}x${h}`);
+  await page.tap("#go");
+  await page.tap("#go");
+  const l = await page.locator("#tl").boundingBox(), r = await page.locator("#tr").boundingBox();
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, x) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: l.y + 20 }] });
+  const on = () => page.evaluate(() => ["tl", "tr"].filter((id) => document.getElementById(id).classList.contains("on")).join());
+  await touch("touchStart", l.x + 20);
+  assert.equal(await on(), "tl");
+  await touch("touchMove", r.x + 20);
+  assert.equal(await on(), "tr");
+  await touch("touchEnd");
+  assert.equal(await on(), "");
+});
+
+test("every speed bump and pothole in The Hood can be felt", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  const html = fs.readFileSync(GAME, "utf8"), end = html.lastIndexOf("})();"); // let the test reach the game's own variables
+  await page.route("**/*", (route) => route.request().url() === URL
+    ? route.fulfill({ contentType: "text/html", body: html.slice(0, end) + "window.inGame = function (code) { return eval(code); };" + html.slice(end) })
+    : route.fulfill({ status: 204 }));
+  await page.goto(URL);
+  const [felt, total] = await page.evaluate(() => window.inGame(`(function () {
+    cfg.tk = TRACKS.findIndex(function (t) { return t.scenery === "hood"; }); cfg.tf = 0; beginRace(null); state = "race";
+    var felt = 0, all = segments.filter(function (s) { return s.bumps; });
+    all.forEach(function (s) {
+      position = (s.index - 3) * segL - playerZ; speed = maxSpeed; hop = 0;
+      for (var i = 0, most = 0; i < 10; i++) { playerX = s.bumps[0].x; update(1 / 60); most = Math.max(most, hop); }
+      if (most > 0) felt++;
+    });
+    return [felt, all.length];
+  })()`));
+  assert.ok(total > 0);
+  assert.equal(felt, total);
+});

@@ -2,6 +2,21 @@
 
 An arcade pseudo-3D racing game that runs in the browser. Open `index.html` or play it on GitHub Pages.
 
-- 9 tracks, traffic levels, near-miss bonuses, nitro, garage with car bodies and spoilers
-- Keyboard, touch and gamepad controls (Esc to quit a run)
+- Level select with 15 tracks, 3 difficulties, weather (random, sunny, cloudy, rain), 5 traffic levels, and a random or set road
+- Near-miss bonuses, nitro, garage with car bodies and spoilers
+- Player levels: each race's score is added to your XP, with a bonus for every other player in your lobby. Saved on the device.
+- Keyboard, touch and gamepad controls (Esc or P pauses a solo race)
 - Lobbies: peer-to-peer over WebRTC (PeerJS). One player creates a lobby and shares the 4-digit code; the host must stay in it.
+- Everyone in a lobby starts together. If your time runs out first, you watch the friends still racing. The race ends when the last player runs out of time, then the results show laps and scores
+- The countdown voice was made with [CMU Flite](http://cmuflite.org) (voice `cmu_us_rms`, Carnegie Mellon University)
+- The Android app in [`android/`](android/README.md) runs the same `index.html`.
+
+## Checks
+
+Automated checks open the game in a headless browser, race on every track, and join a lobby with a simulated friend:
+
+```
+npm test
+```
+
+They need Node 20 or newer. Before the first run, do `npm install` and `npx playwright install chromium`. The game itself is still just `index.html`, with nothing to build or install.

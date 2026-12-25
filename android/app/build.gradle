@@ -1,0 +1,74 @@
+plugins {
+    id "com.android.application"
+}
+
+// The upload key is never committed. Without keystore.properties, release builds come out unsigned.
+def keyFile = rootProject.file("keystore.properties")
+def keys = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { keys.load(it) }
+
+android {
+    namespace = "io.github.kidkatkevincommits.redlinecoast"
+    compileSdk = 36
+
+    defaultConfig {
+        // Google Play fixes the application ID for good at the first upload.
+        applicationId = "io.github.kidkatkevincommits.redlinecoast"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1 // raise by one for every upload to Google Play
+        versionName = "1.0"
+    }
+
+    signingConfigs {
+        if (keyFile.exists()) {
+            upload {
+                storeFile = rootProject.file(keys["storeFile"])
+                storePassword = keys["storePassword"]
+                keyAlias = keys["keyAlias"]
+                keyPassword = keys["keyPassword"]
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (keyFile.exists()) signingConfig = signingConfigs.upload
+        }
+    }
+}
+
+// The app plays the same index.html as the website. Its two web downloads are swapped out so it runs offline:
+// the fonts and the lobby library come from the app instead.
+abstract class PackGame extends DefaultTask {
+    @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getGame()
+    @OutputDirectory abstract DirectoryProperty getOutputDir()
+
+    @TaskAction void pack() {
+        def html = game.get().asFile.getText("UTF-8")
+        def swap = { String pattern, String with ->
+            def found = html.findAll(pattern).size()
+            if (found != 1) throw new GradleException("Expected one match in index.html, found ${found}: ${pattern}")
+            html = html.replaceFirst(pattern, with)
+        }
+        swap(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com">\n/, "")
+        swap(/<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com[^"]*">/, '<link rel="stylesheet" href="fonts/fonts.css">')
+        swap(/<script src="https:\/\/unpkg\.com\/peerjs[^"]*"><\/script>/, '<script src="lib/peerjs.min.js"></script>')
+        // Some devices report a mouse even when they have a touch screen, so the app always shows the touch controls.
+        if (!html.contains("(pointer: coarse)")) throw new GradleException("index.html no longer has its touch controls rule")
+        html = html.replace("(pointer: coarse)", "all")
+        def left = html.findAll(/<(?:script|link)[^>]*https?:[^>]*>/)
+        if (left) throw new GradleException("index.html still loads from the web: ${left}")
+        outputDir.file("index.html").get().asFile.setText(html, "UTF-8")
+    }
+}
+
+def packGame = tasks.register("packGame", PackGame) {
+    game = rootProject.file("../index.html")
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets.addGeneratedSourceDirectory(packGame) { it.outputDir }
+    }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "redline-coast",
+  "private": true,
+  "description": "Automated checks for Redline Coast. The game itself is index.html and needs none of this.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
