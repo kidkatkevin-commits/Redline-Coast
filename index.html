@@ -55,6 +55,12 @@ body { background: var(--bg); color: var(--ink); overflow: hidden; font-family: 
 .card { width: min(560px, 100%); display: flex; flex-direction: column; align-items: center; gap: 18px; text-align: center; background: var(--panel); border: 3px solid var(--ink); box-shadow: 6px 6px 0 var(--hot); padding: clamp(18px, 4vw, 32px); }
 .card h1 { margin: 0; font-size: clamp(20px, 5.2vw, 38px); line-height: 1.25; font-weight: 400; color: var(--ink); text-shadow: 4px 4px 0 var(--hot); text-wrap: balance; }
 .card p { margin: 0; font-size: clamp(8px, 1.8vw, 11px); line-height: 1.9; color: var(--amber); }
+.xp { width: min(320px, 100%); display: flex; flex-direction: column; gap: 8px; font-size: clamp(8px, 1.7vw, 10px); line-height: 1.6; color: var(--ink); }
+.xp .xprow { display: flex; justify-content: space-between; gap: 10px; }
+.xp b { font-weight: 400; color: var(--cyan); }
+.xp .up { color: var(--amber); font-size: clamp(11px, 2.4vw, 15px); }
+.xp .bar { box-sizing: border-box; height: 12px; }
+.xp .bar i { background: var(--cyan); }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font-size: clamp(8px, 1.7vw, 10px); line-height: 1.6; text-align: left; color: var(--ink); }
 .keys b { font-weight: 400; color: var(--cyan); }
 .final { font-family: var(--num); font-style: italic; font-weight: 700; font-size: clamp(36px, 9vw, 64px); line-height: 1; color: var(--ink); text-shadow: 3px 3px 0 #000; font-variant-numeric: tabular-nums; }
@@ -560,7 +566,38 @@ button.small.alt { padding: 6px 7px; }
     resetCars();
     prevP = wrapPos(position + playerZ, trackLength);
     gateArmed = [true, true];
-    nmCombo = 0; nmTimer = 0; nmCount = 0;
+    nmCombo = 0; nmTimer = 0; nmCount = 0; xpMates = 0;
+  }
+
+  /* ---------- player level ---------- */
+  // Every race adds its score to your XP, saved on this device. A Normal race scores very roughly 30,000.
+  // Level 2 costs 50,000 XP and each level after that costs 25,000 more than the one before.
+  var XP_FIRST = 50000, XP_STEP = 25000;
+  var xp = 0, xpMates = 0, xpGain = null;
+  function loadXp() { try { xp = Math.max(0, Math.floor(+localStorage.getItem("redline-xp"))) || 0; } catch (e) {} }
+  loadXp();
+  function levelAt(total) {
+    var lv = 1, need = XP_FIRST;
+    while (total >= need) { total -= need; lv++; need += XP_STEP; }
+    return { lv: lv, have: total, need: need };
+  }
+  // Friends count from the moment they are in the lobby during your race, even if they drop out before you finish.
+  function countMates() { if (lobby) xpMates = Math.max(xpMates, others().length); }
+  // Call once when a race ends or is quit: 1x alone, 1.1x with one other player in the lobby, 1.2x with two, and so on.
+  function awardXp() {
+    var base = Math.floor(score), gain = Math.round(base * (10 + xpMates) / 10);
+    loadXp(); // another tab may have added to it
+    var before = levelAt(xp).lv;
+    xp += gain;
+    try { localStorage.setItem("redline-xp", String(xp)); } catch (e) {}
+    xpGain = { gain: gain, mates: xpMates, up: levelAt(xp).lv > before };
+  }
+  function commas(n) { return String(n).replace(/\B(?=(\d{3})+$)/g, ","); }
+  function xpHtml(g) {
+    var l = levelAt(xp), bonus = g && g.mates ? " (" + (1 + g.mates / 10).toFixed(1) + "x LOBBY BONUS)" : "";
+    return '<div class="xp" id="xp">' + (g && g.up ? '<div class="up">LEVEL UP!</div>' : '') + (g ? '<div>+' + commas(g.gain) + ' XP' + bonus + '</div>' : '') +
+      '<div class="xprow"><b>LEVEL ' + l.lv + '</b><span>' + commas(l.have) + ' / ' + commas(l.need) + ' XP</span></div>' +
+      '<div class="bar"><i style="width:' + (100 * l.have / l.need).toFixed(1) + '%"></i></div></div>';
   }
 
   /* ---------- audio ---------- */
@@ -719,11 +756,12 @@ button.small.alt { padding: 6px 7px; }
   /* ---------- overlay ---------- */
   var overlay = $("overlay"), card = $("card");
   function showTitle() {
+    if (state === "race") awardXp(); // a race you quit still counts
     state = "title"; nitroOn = false; boost = 0; braking_ = false; shake = 0;
     if (lobby) setStatus("menu");
     refreshWorld();
     card.innerHTML =
-      '<h1>REDLINE<br>COAST</h1>' +
+      '<h1>REDLINE<br>COAST</h1>' + xpHtml() +
       '<div class="keys desk"><b>&larr; &rarr; / A D</b><span>Steer</span><b>&uarr; / W</b><span>Throttle</span><b>&darr; / S</b><span>Brake</span><b>SPACE / SHIFT</b><span>Nitro boost</span><b>CONTROLLER</b><span>Stick steer, RT gas, LT brake, A nitro</span></div>' +
       '<div class="btns"><button id="go" type="button">Start engine</button>' +
       '<button id="lobbybtn" class="alt" type="button">' + (lobby ? "Lobby: " + lobbyCode.toUpperCase() : "Join a lobby") + '</button>' +
@@ -741,7 +779,7 @@ button.small.alt { padding: 6px 7px; }
     card.innerHTML =
       '<h1>TIME UP</h1>' +
       '<p>FINAL SCORE</p><div class="final">' + Math.floor(score) + '</div>' +
-      '<p>' + (isBest ? "NEW HIGH SCORE!" : "BEST " + best) + ' &nbsp;|&nbsp; ' + cps + ' CHECKPOINT' + (cps === 1 ? "" : "S") + ' &nbsp;|&nbsp; ' + nmCount + ' NEAR MISS' + (nmCount === 1 ? "" : "ES") + '</p>' +
+      '<p>' + (isBest ? "NEW HIGH SCORE!" : "BEST " + best) + ' &nbsp;|&nbsp; ' + cps + ' CHECKPOINT' + (cps === 1 ? "" : "S") + ' &nbsp;|&nbsp; ' + nmCount + ' NEAR MISS' + (nmCount === 1 ? "" : "ES") + '</p>' + xpHtml(xpGain) +
       '<p>' + TRACKS[runTrack].name + ' | ' + TRAFFIC_LEVELS[runTf].name + ' TRAFFIC | ' + DIFFS[runDf].name + '</p><p>' + runName + '</p>' +
       (lobby ? '<p>LOBBY ' + lobbyCode.toUpperCase() + '</p><div class="lb" id="lb"></div>' : '') +
       '<div class="btns row"><button id="go" type="button">Race again</button><button id="lvlbtn" class="alt" type="button">Levels</button><button id="menubtn" class="alt" type="button">Menu</button></div>';
@@ -1422,6 +1460,7 @@ button.small.alt { padding: 6px 7px; }
   function finishRun() {
     var f = Math.floor(score);
     if (f > lobbyBest) lobbyBest = f;
+    awardXp();
     setStatus("done");
   }
   function joinLobby(code, create) {
@@ -1733,6 +1772,7 @@ button.small.alt { padding: 6px 7px; }
           blip(660, 0.1, "square", 0.07); setTimeout(function () { blip(990, 0.18, "square", 0.07); }, 110);
         }
       }
+      countMates();
       timeLeft -= dt; nmTimer = Math.max(0, nmTimer - dt);
       score += speed * dt * 0.012;
       while (score >= nextSec) { nextSec += 5000; timeLeft += 1; toast("+1s"); }

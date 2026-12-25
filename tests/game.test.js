@@ -175,6 +175,61 @@ test("offensive driver names are refused", async (t) => {
   assert.equal(await nameAfter("Sh1t Driver"), "KEV 86");
 });
 
+/* ---------- player levels ---------- */
+const savedXp = (page) => page.evaluate(() => Number(localStorage.getItem("redline-xp")));
+
+// Drives until the clock runs out and returns the final score.
+async function finishRace(page) {
+  await page.keyboard.down("ArrowUp");
+  for (let i = 0; i < 40 && !(await page.isVisible("#card .final")); i++) await page.clock.runFor(5000);
+  await page.keyboard.up("ArrowUp");
+  return Number(await page.textContent("#card .final"));
+}
+
+test("a solo race adds its score to XP once, and the level survives a reload", async (t) => {
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0, df: 2, ly: 1 });
+  assert.match(await page.textContent("#xp"), /LEVEL 1.*0 \/ 50,000 XP/);
+  await page.evaluate(() => localStorage.setItem("redline-xp", "49999"));
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  const score = await finishRace(page);
+  assert.ok(score > 0);
+  assert.equal(await savedXp(page), 49999 + score);
+  assert.match(await page.textContent("#xp"), /LEVEL UP!.*LEVEL 2.*\/ 75,000 XP/);
+  await page.click("#menubtn");
+  assert.equal(await savedXp(page), 49999 + score, "leaving the results must not add the score again");
+  await page.reload();
+  assert.match(await page.textContent("#xp"), /LEVEL 2/);
+  assert.deepEqual(errors, []);
+});
+
+test("a race that is quit still adds its score", async (t) => {
+  const { page } = await openGame(t, { tk: 0, tf: 0, sd: 0 });
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.keyboard.down("ArrowUp");
+  await page.clock.runFor(4000);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const xp = await savedXp(page);
+  assert.ok(xp > 0);
+  assert.equal(xp, await hudNumber(page, "score"));
+});
+
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: racing with one friend gives 1.1 times the XP`, async (t) => {
+    const { page, errors } = await joinFriend(t, role);
+    await page.click("#go");
+    await page.clock.runFor(COUNTDOWN_MS);
+    const score = await finishRace(page);
+    assert.equal(await savedXp(page), Math.round(score * 11 / 10));
+    assert.match(await page.textContent("#xp"), /1\.1x LOBBY BONUS/);
+    assert.deepEqual(errors, []);
+  });
+}
+
 /* ---------- Android back button ---------- */
 test("back goes up one screen and leaves the app only from the title", async (t) => {
   const { page } = await openGame(t);
