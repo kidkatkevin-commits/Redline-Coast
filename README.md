@@ -2,7 +2,7 @@
 
 An arcade pseudo-3D racing game that runs in the browser. Open `index.html` or play it on GitHub Pages.
 
-- Level select with 9 tracks, 3 difficulties, weather (random, sunny, cloudy, rain), 5 traffic levels, and a random or set road
+- Level select with 15 tracks, 3 difficulties, weather (random, sunny, cloudy, rain), 5 traffic levels, and a random or set road
 - Near-miss bonuses, nitro, garage with car bodies and spoilers
 - Player levels: each race's score is added to your XP, with a bonus for every other player in your lobby. Saved on the device.
 - Keyboard, touch and gamepad controls (Esc to quit a run)
