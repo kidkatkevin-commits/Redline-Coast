@@ -172,7 +172,9 @@ test("offensive driver names are refused", async (t) => {
   await page.click("#garbtn");
   const nameAfter = async (typed) => { await page.fill("#gname", typed); await page.locator("#gname").blur(); return page.inputValue("#gname"); };
   assert.equal(await nameAfter("KEV 86"), "KEV 86");
-  assert.equal(await nameAfter("Sh1t Driver"), "KEV 86");
+  for (const bad of ["Sh1t Driver", "FVCK", "555 123 4567"]) assert.equal(await nameAfter(bad), "KEV 86", bad);
+  assert.match(await page.textContent("#card"), /PICK ANOTHER NAME/);
+  for (const fine of ["MATSUSHITA", "THERAPIST", "SCUNTHORPE"]) assert.equal(await nameAfter(fine), fine);
 });
 
 /* ---------- Android back button ---------- */
