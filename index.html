@@ -226,7 +226,7 @@ button.small.alt { padding: 6px 7px; }
       plan: [[15, 0, 0], [25, 5, 30], [20, -5, 0], [25, 5, -20], [20, -5, 40], [30, 0, 0], [25, 5, 35], [20, -5, -40], [25, 5, 0], [20, -5, 30], [15, 0, -30], [25, 5, 20], [20, -5, 0], [30, 0, 0], [25, 5, -30]]
     },
     {
-      name: "FROSTBITE PASS", tag: "MEDIUM", info: "Icy bends in a snowstorm. The road is slick, so you slide wide.", scale: 0.92, snow: true, slide: 1.25, fx: "snow",
+      name: "FROSTBITE PASS", tag: "MEDIUM", info: "Icy bends in the snow. The road is slick, so you slide wide.", scale: 0.92, snow: true, slide: 1.25, fx: "snow",
       sky: ["#0b1a3a", "#3a5f9a", "#9cc3e8", "#e8f3ff"], fog: "#e8f3ff", sun: ["#ffffff", "#cfe6ff"], glow: "220,235,255",
       mtn: ["#9db6d6", "#6f8bb0"], ground: "#e6eef8", grass: ["#f3f8ff", "#e0eaf6"], road: ["#4d5568", "#454d60"],
       rumble: ["#d63a3a", "#f4f8ff"], tree: ["#1f6a55", "#2a8068"], props: ["pine", "pine", "pine", "rock"], rock: ["#c4d2e4", "#9aabc4"],
@@ -256,7 +256,7 @@ button.small.alt { padding: 6px 7px; }
       plan: [[20, 0, 0], [35, 2, 25], [30, -2, -20], [40, 3, 30], [30, 0, -25], [45, -3, 20], [30, 2, -30], [35, 0, 25], [40, -3, -15], [30, 2, 30], [30, 0, -30], [40, -2, 10]]
     },
     {
-      name: "BEACH BASH", tag: "EASY", info: "Sunny shoreline with the sea on one side, then the other.", scale: 1.15, rolling: true, clouds: true, plainSun: true, fx: "gulls", water: ["#23b5d6", "#1da7cc"],
+      name: "BEACH BASH", tag: "EASY", info: "Shoreline with the sea on one side, then the other.", scale: 1.15, rolling: true, clouds: true, plainSun: true, fx: "gulls", water: ["#23b5d6", "#1da7cc"],
       sky: ["#2a8de0", "#5bb8f0", "#a8e0fa", "#e8f8ff"], fog: "#e8f8ff", sun: ["#ffffff", "#fff3b0"], glow: "255,245,200",
       mtn: ["#8fc2dc", "#6aa8c8"], ground: "#f0d9a0", grass: ["#f4dfa8", "#eed49a"],
       road: ["#77767e", "#6f6e76"], rumble: ["#f4efe4", "#e0b84a"], tree: ["#2f9a4a", "#3aae58"], rock: ["#b8a888", "#98896c"],
@@ -273,11 +273,14 @@ button.small.alt { padding: 6px 7px; }
     }
   ];
   var TRAFFIC_LEVELS =[{ name: "NONE", n: 0 }, { name: "LIGHT", n: 22 }, { name: "NORMAL", n: 43 }, { name: "HEAVY", n: 70 }, { name: "RUSH", n: 100 }];
+  var SEED_MAX = 2147483647;
   var cfg = { tk: 0, tf: 2, sd: 0 }, cfgTs = 0, loadedTrack = -1, runTrack = 0, runTf = 2, runSd = 0, bumpCd = 0, THEME = TRACKS[0];
   try {
     var cj = JSON.parse(localStorage.getItem("redline-cfg") || "null");
     if (cj && TRACKS[cj.tk] && TRAFFIC_LEVELS[cj.tf] && cj.tk === (cj.tk | 0) && cj.tf === (cj.tf | 0)) cfg = { tk: cj.tk, tf: cj.tf, sd: cj.sd === 1 ? 1 : 0 };
   } catch (e) {}
+  cfg.ls = Math.floor(Math.random() * SEED_MAX); // race seed: decides layout and weather, shared by a lobby
+  var loadedSeed = -1, runSeed = -1, racedKey = "";
   var gateArmed = [true, true], fx = [], fxT = 0, stars = [], clouds = [];
   var CAVE_WALL = 1.55, CAVE_CEIL = 2600, glows = [], cavePeaks = [], maskCv = document.createElement("canvas"), mctx = maskCv.getContext("2d");
 
@@ -310,13 +313,40 @@ button.small.alt { padding: 6px 7px; }
     for (n = 0; n < hold; n++) addSegment(curve, easeInOut(startY, endY, (enter + n) / total));
     for (n = 0; n < leave; n++) addSegment(easeInOut(curve, 0, n / leave), easeInOut(startY, endY, (enter + hold + n) / total));
   }
+  // Random layouts reuse the track's own sections in a new order. That keeps each track's difficulty and
+  // (nearly) its length, so checkpoint times still fit.
+  var PATTERNS = ["FLOWING", "SWITCHBACKS", "LONG BENDS", "ROLLER HILLS"];
+  function seedRng(seed, salt) { return mrng(Math.imul(seed + 1, 2654435761) ^ salt); }
+  function patternOf(seed) { return Math.floor(seedRng(seed, 101)() * PATTERNS.length); }
+  function makePlan(base, seed, pass) {
+    var rng = seedRng(seed, 211 + pass), pat = patternOf(seed), plan = base.slice(1), i, j, t;
+    for (i = plan.length - 1; i > 0; i--) { j = Math.floor(rng() * (i + 1)); t = plan[i]; plan[i] = plan[j]; plan[j] = t; }
+    var f = plan.map(function () { return 0.75 + rng() * 0.5; }), want = 0, got = 0;
+    plan.forEach(function (p, k) { want += p[0]; got += p[0] * f[k]; });
+    var dir = rng() < 0.5 ? -1 : 1, up = rng() < 0.5 ? -1 : 1, run = 0;
+    var y = lastY() / segL, top = Math.max.apply(null, base.map(function (p) { return Math.abs(p[1]); }));
+    plan = plan.map(function (p, k) {
+      var m = f[k] * want / got, curve = Math.min(top, Math.abs(p[1]) * (0.92 + rng() * 0.16)), hill = p[2] * m;
+      if (curve) {
+        if (pat === 1) dir = -dir;
+        else if (pat === 2) { if (++run > 3) { run = 1; dir = -dir; } }
+        else dir = rng() < 0.5 ? -1 : 1;
+      }
+      if (pat === 3 && hill) { hill = Math.abs(hill) * 1.2 * up; up = -up; }
+      if (Math.abs(y + hill) > 55 && Math.abs(y - hill) < Math.abs(y + hill)) hill = -hill; // stay near ground level
+      y += hill;
+      return [Math.max(6, Math.round(p[0] * m)), curve * dir, hill];
+    });
+    return [base[0]].concat(plan); // always open on the track's starting straight
+  }
   function buildTrack() {
     segments = [];
-    var plan = THEME.plan; // [length, curve, hill]
+    var rand = seedRng(cfg.ls, 307); // scenery is solid, so a lobby has to agree on it too
     for (var pass = 0; pass < 2; pass++) {
+      var plan = makePlan(THEME.plan, cfg.ls, pass); // [length, curve, hill]
       for (var i = 0; i < plan.length; i++) {
-        var p = plan[i], sgn = pass ? -1 : 1;
-        addRoad(p[0], p[0], p[0], p[1] * sgn, p[2]);
+        var p = plan[i];
+        addRoad(p[0], p[0], p[0], p[1], p[2]);
       }
     }
     // bring the road back to ground level so the lap joins cleanly
@@ -325,15 +355,15 @@ button.small.alt { padding: 6px 7px; }
     // roadside scenery
     for (var n = 0; n < segments.length; n++) {
       var s = segments[n];
-      if (n % 3 === 0 && Math.random() < 0.7) {
-        var side = Math.random() < 0.5 ? -1 : 1;
+      if (n % 3 === 0 && rand() < 0.7) {
+        var side = rand() < 0.5 ? -1 : 1;
         if (THEME.water) { var wm = waterMode(n); side = wm === 2 ? 0 : -wm; }
-        var pt = THEME.props[Math.floor(Math.random() * THEME.props.length)];
+        var pt = THEME.props[Math.floor(rand() * THEME.props.length)];
         if (side || pt === "stalactite") s.props.push({
           t: pt,
-          o: pt === "stalactite" ? (Math.random() * 2 - 1) * 1.4 : side * (THEME.cave ? 1.35 + Math.random() * 0.2 : 1.5 + Math.random() * 3.5),
-          s: (pt === "wheat" ? 0.5 : 0.8) + Math.random() * 0.7, cw: 0.45, solid: pt !== "wheat" && !THEME.cave,
-          v: THEME.cave ? [190, 270, 330][Math.floor(Math.random() * 3)] : Math.floor(Math.random() * 360)
+          o: pt === "stalactite" ? (rand() * 2 - 1) * 1.4 : side * (THEME.cave ? 1.35 + rand() * 0.2 : 1.5 + rand() * 3.5),
+          s: (pt === "wheat" ? 0.5 : 0.8) + rand() * 0.7, cw: 0.45, solid: pt !== "wheat" && !THEME.cave,
+          v: THEME.cave ? [190, 270, 330][Math.floor(rand() * 3)] : Math.floor(rand() * 360)
         });
       }
       if (THEME.cave && n > 0 && Math.abs(s.curve) >= 3 && Math.abs(segments[n - 1].curve) < 3) {
@@ -341,7 +371,7 @@ button.small.alt { padding: 6px 7px; }
         var cs2 = s.curve > 0 ? -1 : 1;
         for (var qq = 0; qq < 3 && n + qq < segments.length; qq++) segments[n + qq].props.push({ t: "crystal", o: cs2 * 1.3, s: 1.3, cw: 0.3, solid: false, v: 30 });
       }
-      if (THEME.houses && n % 70 === 20) s.props.push({ t: "house", o: (Math.random() < 0.5 ? -1 : 1) * (7 + Math.random() * 6), s: 1.6 + Math.random(), cw: 0, solid: false, v: Math.floor(Math.random() * 3) });
+      if (THEME.houses && n % 70 === 20) s.props.push({ t: "house", o: (rand() < 0.5 ? -1 : 1) * (7 + rand() * 6), s: 1.6 + rand(), cw: 0, solid: false, v: Math.floor(rand() * 3) });
       if (n % 90 === 45 && !THEME.water && !THEME.cave) {
         var sd = (n / 90) % 2 < 1 ? 1 : -1;
         s.props.push({ t: "sign", o: sd * 1.9, s: 1.2, cw: 0.5, solid: true, v: (n / 90 | 0) % 3 });
@@ -351,6 +381,72 @@ button.small.alt { padding: 6px 7px; }
     gates = [Math.floor(segments.length * 0.5), segments.length - 8];
   }
   function findSeg(z) { return segments[Math.floor(wrapPos(z, trackLength) / segL) % segments.length]; }
+
+  /* ---------- weather ---------- */
+  // Weather only recolors the track and adds clouds, rain or snow. It never changes grip or speed.
+  var WX_SUN = 0, WX_CLOUD = 1, WX_WET = 2;
+  function weatherOf(seed) { return Math.floor(seedRng(seed, 401)() * 3); }
+  function weatherName(t, wx) {
+    if (t.cave) return "";
+    if (wx === WX_CLOUD) return "CLOUDY";
+    if (wx === WX_WET) return t.fx === "snow" ? "SNOW" : "RAIN";
+    return t.moon || t.stars ? "CLEAR" : "SUNNY";
+  }
+  function raceName(tk, seed) {
+    var w = weatherName(TRACKS[tk], weatherOf(seed));
+    return PATTERNS[patternOf(seed)] + (w ? " · " + w : "");
+  }
+  function hexRgb(h) { var n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; }
+  function mixHex(a, b, t) {
+    var x = hexRgb(a), y = hexRgb(b);
+    return "#" + x.map(function (v, i) { return ("0" + Math.round(lerp(v, y[i], t)).toString(16)).slice(-2); }).join("");
+  }
+  // Pull a color toward its own gray, then scale its brightness.
+  function dull(col, gray, light) {
+    var c = hexRgb(col), l = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+    return "#" + c.map(function (v) { return ("0" + clamp(Math.round(lerp(v, l, gray) * light), 0, 255).toString(16)).slice(-2); }).join("");
+  }
+  function weatherTheme(base, wx) {
+    if (base.cave) return base;
+    var t = {}, k, snow = base.fx === "snow", wet = wx === WX_WET;
+    for (k in base) t[k] = base[k];
+    if (snow) t.fxN = [20, 70, 190][wx];
+    if (wx === WX_SUN) return t;
+    var sg = wet ? 0.65 : 0.4, sl = wet ? (snow ? 0.85 : 0.62) : 0.88, gg = wet ? 0.3 : 0.15, gl = wet ? (snow ? 0.9 : 0.72) : 0.9;
+    var sky = function (c) { return dull(c, sg, sl); }, land = function (c) { return dull(c, gg, gl); };
+    t.sky = base.sky.map(sky); t.fog = sky(base.fog); t.mtn = base.mtn.map(sky);
+    t.ground = land(base.ground); t.grass = base.grass.map(land); t.road = base.road.map(land);
+    if (base.fields) t.fields = base.fields.map(function (f) { return f.map(land); });
+    if (base.water) t.water = base.water.map(land);
+    t.clouds = true; t.cloudN = wet ? 22 : 15;
+    t.cloudCols = wet ? [mixHex(t.sky[1], "#20222c", 0.35), mixHex(t.sky[2], "#5a5e6c", 0.4)] : [mixHex(t.sky[2], "#8a8c9a", 0.35), mixHex(t.sky[3], "#ffffff", 0.35)];
+    if (wet) {
+      t.noSun = true; t.stars = false;
+      if (base.fx === "gulls") t.fx = null;
+      if (!snow) { t.rain = true; t.road = t.road.map(function (c, i) { return mixHex(c, t.sky[3], i ? 0.1 : 0.22); }); }
+    }
+    return t;
+  }
+  var drops = [], dropT = 0;
+  function drawRain() {
+    var now = performance.now(), dt = Math.min(0.05, (now - dropT) / 1000), sp = clamp(speed / maxSpeed, 0, 1.3), i, d;
+    dropT = now;
+    ctx.strokeStyle = "rgba(215,228,245,0.7)"; ctx.lineWidth = 1; ctx.beginPath();
+    for (i = 0; i < drops.length; i++) {
+      d = drops[i];
+      // streaks fan out from the middle of the view as you speed up
+      var vx = (d.x / W - 0.5) * sp * 520 - steerVis * 120 - 40, vy = 420 + d.s * 260 + sp * 160;
+      d.x += vx * dt; d.y += vy * dt;
+      if (d.y > H || d.x < -20 || d.x > W + 20) { d.y = d.y > H ? -10 : Math.random() * H * 0.5; d.x = Math.random() * W; }
+      ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - vx * 0.022, d.y - vy * 0.022);
+    }
+    ctx.stroke();
+    ctx.fillStyle = "rgba(225,235,250,0.55)"; // splashes on the ground
+    for (i = 0; i < 26; i++) {
+      var y = H * (0.56 + Math.random() * 0.44), w = 1 + (y / H - 0.5) * 6;
+      ctx.fillRect(Math.floor(Math.random() * W), Math.floor(y), Math.ceil(w), 1);
+    }
+  }
 
   /* ---------- traffic ---------- */
   var TRAFFIC = [
@@ -596,6 +692,7 @@ button.small.alt { padding: 6px 7px; }
   function showTitle() {
     state = "title"; nitroOn = false; boost = 0; braking_ = false; shake = 0;
     if (lobby) setStatus("menu");
+    else if (nextSeed() !== cfg.ls) { cfg.ls = nextSeed(); loadTrack(); }
     card.innerHTML =
       '<h1>REDLINE<br>COAST</h1>' +
       '<div class="keys desk"><b>&larr; &rarr; / A D</b><span>Steer</span><b>&uarr; / W</b><span>Throttle</span><b>&darr; / S</b><span>Brake</span><b>SPACE / SHIFT</b><span>Nitro boost</span><b>CONTROLLER</b><span>Stick steer, RT gas, LT brake, A nitro</span></div>' +
@@ -618,7 +715,7 @@ button.small.alt { padding: 6px 7px; }
       '<h1>TIME UP</h1>' +
       '<p>FINAL SCORE</p><div class="final">' + Math.floor(score) + '</div>' +
       '<p>' + (isBest ? "NEW HIGH SCORE!" : "BEST " + best) + ' &nbsp;|&nbsp; ' + cps + ' CHECKPOINT' + (cps === 1 ? "" : "S") + ' &nbsp;|&nbsp; ' + nmCount + ' NEAR MISS' + (nmCount === 1 ? "" : "ES") + '</p>' +
-      '<p>' + TRACKS[runTrack].name + ' | ' + TRAFFIC_LEVELS[runTf].name + ' TRAFFIC</p>' +
+      '<p>' + TRACKS[runTrack].name + ' | ' + TRAFFIC_LEVELS[runTf].name + ' TRAFFIC | ' + raceName(runTrack, runSeed) + '</p>' +
       (lobby ? '<p>LOBBY ' + lobbyCode.toUpperCase() + '</p><div class="lb" id="lb"></div>' : '') +
       '<div class="opts" id="opts"></div>' +
       '<div class="btns row"><button id="go" type="button">Race again</button><button id="menubtn" class="alt" type="button">Menu</button></div>';
@@ -631,7 +728,10 @@ button.small.alt { padding: 6px 7px; }
   }
   function startGame() {
     initAudio();
-    if (loadedTrack !== cfg.tk) loadTrack();
+    var ns = nextSeed();
+    if (ns !== cfg.ls) { cfg.ls = ns; cfgTs = Date.now(); }
+    if (loadedTrack !== cfg.tk || loadedSeed !== cfg.ls) loadTrack();
+    runSeed = cfg.ls; racedKey = cfg.tk + ":" + cfg.ls;
     runTrack = cfg.tk; runTf = cfg.tf; runSd = lobby ? cfg.sd : 0; bumpCd = 0;
     resetGame();
     overlay.hidden = true; overlay.classList.remove("peeked"); $("peek").innerHTML = "&#10005;"; view = "race"; state = "count"; cdT = 3.99; lastCd = 4;
@@ -641,10 +741,35 @@ button.small.alt { padding: 6px 7px; }
 
   /* ---------- track and traffic selection ---------- */
   function loadTrack() {
-    THEME = TRACKS[cfg.tk]; FOG = THEME.fog; loadedTrack = cfg.tk;
+    THEME = weatherTheme(TRACKS[cfg.tk], weatherOf(cfg.ls)); FOG = THEME.fog; loadedTrack = cfg.tk; loadedSeed = cfg.ls;
     buildTrack(); buildArt(); resetCars();
     startMusic(loadedTrack);
   }
+  function validSeed(s) { return typeof s === "number" && s === Math.floor(s) && s >= 0 && s < SEED_MAX; }
+  // The seed the next race will use. A layout is raced once, unless a friend is still on it and you can join them.
+  // The new seed is worked out from the old one, so two players who restart at the same moment still match.
+  function nextSeed() {
+    if (racedKey !== cfg.tk + ":" + cfg.ls) return cfg.ls;
+    var ps = lobby ? lobby.peers() : [];
+    for (var i = 0; i < ps.length; i++) {
+      var pr = ps[i].presence || {};
+      if (!ps[i].isMe && (pr.st === "racing" || pr.st === "ready") && pr.rk === cfg.tk && pr.rl === cfg.ls) return cfg.ls;
+    }
+    return differentRace(function (s) { return Math.floor(seedRng(s, 503)() * SEED_MAX); });
+  }
+  // Step to a seed whose pattern or weather visibly differs from the current one.
+  function differentRace(step) {
+    var s = cfg.ls, was = raceName(cfg.tk, s);
+    for (var i = 0; i < 20; i++) { s = step(s); if (raceName(cfg.tk, s) !== was) break; }
+    return s;
+  }
+  function shuffleRace() {
+    cfg.ls = differentRace(function () { return Math.floor(Math.random() * SEED_MAX); }); cfgTs = Date.now();
+    if (state === "title" || state === "over") loadTrack();
+    pushPresence();
+    renderOpts($("opts"));
+  }
+  function renderNext() { var el = $("nextrace"); if (el) el.textContent = raceName(cfg.tk, nextSeed()); }
   function runKey() { return "redline-best2-" + runTrack + "-" + runTf; }
   function readBest() { try { return parseInt(localStorage.getItem(runKey()) || "0", 10) || 0; } catch (e) { return 0; } }
   function validCfg(tk, tf) {
@@ -660,16 +785,16 @@ button.small.alt { padding: 6px 7px; }
   }
   function adoptCfg() {
     if (!lobby) return;
-    var win = { ts: cfgTs, j: joinedAt, tk: cfg.tk, tf: cfg.tf, sd: cfg.sd, mine: true }, ps = lobby.peers();
+    var win = { ts: cfgTs, j: joinedAt, tk: cfg.tk, tf: cfg.tf, sd: cfg.sd, ls: cfg.ls, mine: true }, ps = lobby.peers();
     for (var i = 0; i < ps.length; i++) {
       var p = ps[i]; if (p.isMe) continue;
       var pr = p.presence || {}, ts = +pr.ts, j = +pr.j;
       if (!isFinite(ts) || !isFinite(j) || !validCfg(pr.tk, pr.tf)) continue;
-      if (ts > win.ts || (ts === win.ts && j < win.j)) win = { ts: ts, j: j, tk: pr.tk, tf: pr.tf, sd: pr.sd === 1 ? 1 : 0, mine: false };
+      if (ts > win.ts || (ts === win.ts && j < win.j)) win = { ts: ts, j: j, tk: pr.tk, tf: pr.tf, sd: pr.sd === 1 ? 1 : 0, ls: validSeed(pr.ls) ? pr.ls : cfg.ls, mine: false };
     }
-    if (!win.mine && (win.tk !== cfg.tk || win.tf !== cfg.tf || win.sd !== cfg.sd)) {
-      var trackChanged = win.tk !== cfg.tk;
-      cfg.tk = win.tk; cfg.tf = win.tf; cfg.sd = win.sd; cfgTs = win.ts;
+    if (!win.mine && (win.tk !== cfg.tk || win.tf !== cfg.tf || win.sd !== cfg.sd || win.ls !== cfg.ls)) {
+      var trackChanged = win.tk !== cfg.tk || win.ls !== cfg.ls;
+      cfg.tk = win.tk; cfg.tf = win.tf; cfg.sd = win.sd; cfg.ls = win.ls; cfgTs = win.ts;
       if (state === "title" || state === "over") { if (trackChanged) loadTrack(); else resetCars(); }
       renderOpts($("opts"));
     }
@@ -690,6 +815,9 @@ button.small.alt { padding: 6px 7px; }
       el.appendChild(l); el.appendChild(row);
     }
     group("TRACK", TRACKS, cfg.tk, function (i) { setCfg(i, cfg.tf, cfg.sd); });
+    group("LAYOUT AND WEATHER", [{ name: "SHUFFLE" }], -1, shuffleRace);
+    var next = document.createElement("span"); next.id = "nextrace"; next.className = "optinfo"; next.style.cssText = "align-self:center;min-height:0";
+    el.lastChild.insertBefore(next, el.lastChild.firstChild); renderNext();
     group("TRAFFIC", TRAFFIC_LEVELS, cfg.tf, function (i) { setCfg(cfg.tk, i, cfg.sd); });
     if (lobby) group("PLAYER CARS", [{ name: "GHOST" }, { name: "SOLID" }], cfg.sd, function (i) { setCfg(cfg.tk, cfg.tf, i); });
     var info = document.createElement("div"); info.className = "optinfo";
@@ -848,7 +976,7 @@ button.small.alt { padding: 6px 7px; }
     ctx.fillStyle = "#9ec4e8"; ctx.fillRect(x - w * 0.38, y - h * 0.7, w * 0.16, h * 0.25); ctx.fillRect(x + w * 0.22, y - h * 0.7, w * 0.16, h * 0.25);
   }
   function roadColor(seg) {
-    if (THEME.rainbow) return "hsl(" + Math.floor((seg.index * 4 + performance.now() / 25) % 360) + ",85%," + (seg.dark ? 46 : 56) + "%)";
+    if (THEME.rainbow) return "hsl(" + Math.floor((seg.index * 4 + performance.now() / 25) % 360) + (THEME.rain ? ",60%," : ",85%,") + (seg.dark ? 46 : 56) + "%)";
     return THEME.road[seg.dark ? 1 : 0];
   }
   function drawFX() {
@@ -918,7 +1046,7 @@ button.small.alt { padding: 6px 7px; }
     for (i = 0; i < ps.length; i++) {
       var p = ps[i]; if (p.isMe) continue;
       var pr = p.presence || {};
-      if (pr.st !== "racing" || pr.rk !== runTrack || pr.rs !== 1) continue;
+      if (pr.st !== "racing" || pr.rk !== runTrack || pr.rl !== runSeed || pr.rs !== 1) continue;
       var z = +pr.z, x = +pr.x, v = +pr.v;
       if (!isFinite(z) || !isFinite(x) || !isFinite(v)) continue;
       x = clamp(x, -3, 3);
@@ -1147,7 +1275,7 @@ button.small.alt { padding: 6px 7px; }
   }
   function pushPresence() {
     if (!lobby) return;
-    var p = { n: myName, c: [carRGB.r, carRGB.g, carRGB.b], bd: carBody, sp: carSpoil, st: statusName, b: lobbyBest, s: Math.floor(score), tk: cfg.tk, tf: cfg.tf, sd: cfg.sd, ts: cfgTs, j: joinedAt, rk: runTrack, rs: runSd };
+    var p = { n: myName, c: [carRGB.r, carRGB.g, carRGB.b], bd: carBody, sp: carSpoil, st: statusName, b: lobbyBest, s: Math.floor(score), tk: cfg.tk, tf: cfg.tf, sd: cfg.sd, ls: cfg.ls, ts: cfgTs, j: joinedAt, rk: runTrack, rl: runSeed, rs: runSd };
     if (statusName !== "racing") { p.z = null; p.x = null; p.v = null; }
     lobby.presence(p).catch(function () {});
   }
@@ -1166,7 +1294,7 @@ button.small.alt { padding: 6px 7px; }
     return roomApi.join("rc-" + code, !!create).then(function (r) {
       if (lobby) leaveLobby();
       lobby = r; lobbyCode = code; lobbyBest = 0; statusName = "menu"; cfgTs = 0; joinedAt = Date.now();
-      unPeers = r.onPeers(function () { adoptCfg(); renderBoard($("lb")); }, function () { leaveLobby(); if (view === "lobby") showLobby(); });
+      unPeers = r.onPeers(function () { adoptCfg(); renderNext(); renderBoard($("lb")); }, function () { leaveLobby(); if (view === "lobby") showLobby(); });
       pushPresence();
     });
   }
@@ -1229,7 +1357,7 @@ button.small.alt { padding: 6px 7px; }
     for (var i = 0; i < ps.length; i++) {
       var p = ps[i]; if (p.isMe) continue;
       var pr = p.presence || {};
-      if (pr.st !== "racing" || pr.rk !== runTrack) continue;
+      if (pr.st !== "racing" || pr.rk !== runTrack || pr.rl !== runSeed) continue;
       var z = +pr.z, x = +pr.x, v = +pr.v;
       if (!isFinite(z) || !isFinite(x) || !isFinite(v)) continue;
       var est = wrapPos(z + clamp(v, 0, maxSpeed * 1.4) * Math.min(1.5, (now - p.updatedAt) / 1000), trackLength);
@@ -1254,7 +1382,7 @@ button.small.alt { padding: 6px 7px; }
         '<p>Share this code. Friends open this same page and join with it.' + (p2pMode ? ' The host must stay in the lobby.' : '') + '</p>' +
         '<div class="btns row"><button id="lcopy" class="alt small" type="button">Copy code</button></div>' +
         '<div class="lb" id="lb"></div>' +
-        '<p>Track, traffic and player cars are shared by the whole lobby. The latest change wins.</p>' +
+        '<p>Track, layout, weather, traffic and player cars are shared by the whole lobby. The latest change wins.</p>' +
         '<div class="opts" id="opts"></div>' +
         '<div class="btns row"><button id="go" type="button">Start race</button><button id="lleave" class="alt" type="button">Leave</button><button id="lback" class="alt" type="button">Back</button></div>';
       $("lcode").textContent = lobbyCode.toUpperCase();
@@ -1468,11 +1596,13 @@ button.small.alt { padding: 6px 7px; }
     mtn = [makeMountains(1.3, THEME.mtn[0], 14, 30), makeMountains(4.1, THEME.mtn[1], 6, 26)];
     var k;
     stars = []; fx = []; clouds = [];
-    if (THEME.clouds) for (k = 0; k < 7; k++) clouds.push({ x: Math.random(), y: 0.08 + Math.random() * 0.4, s: 0.7 + Math.random() * 0.8 });
+    if (THEME.clouds) for (k = 0; k < (THEME.cloudN || 7); k++) clouds.push({ x: Math.random(), y: 0.08 + Math.random() * 0.4, s: (0.7 + Math.random() * 0.8) * (THEME.cloudN ? 1.7 : 1) });
     cavePeaks = [];
     if (THEME.cave) for (k = 0; k < 44; k++) cavePeaks.push({ x: Math.random(), l: 0.08 + Math.random() * 0.4, w: 0.012 + Math.random() * 0.03 });
     if (THEME.stars) for (k = 0; k < 90; k++) stars.push({ x: Math.random(), y: Math.random() * 0.9, b: Math.random() });
-    if (THEME.fx) for (k = 0; k < 70; k++) fx.push({ x: Math.random() * W, y: Math.random() * H, s: Math.random() });
+    drops = [];
+    if (THEME.rain) for (k = 0; k < 130; k++) drops.push({ x: Math.random() * W, y: Math.random() * H, s: Math.random() });
+    if (THEME.fx) for (k = 0; k < (THEME.fxN || 70); k++) fx.push({ x: Math.random() * W, y: Math.random() * H, s: Math.random() });
   }
   function resize() {
     var r = cv.getBoundingClientRect();
@@ -1502,21 +1632,24 @@ button.small.alt { padding: 6px 7px; }
       ctx.globalAlpha = 1;
     }
     // sun
-    var sx = W * 0.62 - bgA * 900, sy = hz - H * 0.1, sr = H * 0.13;
-    sx = wrapPos(sx + W * 0.5, W * 2) - W * 0.5;
-    var gl = ctx.createRadialGradient(sx, sy, sr * 0.4, sx, sy, sr * 2.2);
-    gl.addColorStop(0, "rgba(" + THEME.glow + ",0.55)"); gl.addColorStop(1, "rgba(" + THEME.glow + ",0)");
-    ctx.fillStyle = gl; ctx.fillRect(sx - sr * 2.2, sy - sr * 2.2, sr * 4.4, sr * 4.4);
-    ctx.save(); ctx.beginPath(); ctx.arc(sx, sy, sr, 0, 7); ctx.clip();
-    var sg = ctx.createLinearGradient(0, sy - sr, 0, sy + sr);
-    sg.addColorStop(0, THEME.sun[0]); sg.addColorStop(1, THEME.sun[1]);
-    ctx.fillStyle = sg; ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
-    ctx.fillStyle = skyGrad;
-    if (!(THEME.moon || THEME.plainSun)) for (var b = 0; b < 5; b++) ctx.fillRect(sx - sr, sy + sr * (0.1 + b * 0.19), sr * 2, 1 + b * 0.9);
-    ctx.restore();
+    if (!THEME.noSun) {
+      var sx = W * 0.62 - bgA * 900, sy = hz - H * 0.1, sr = H * 0.13;
+      sx = wrapPos(sx + W * 0.5, W * 2) - W * 0.5;
+      var gl = ctx.createRadialGradient(sx, sy, sr * 0.4, sx, sy, sr * 2.2);
+      gl.addColorStop(0, "rgba(" + THEME.glow + ",0.55)"); gl.addColorStop(1, "rgba(" + THEME.glow + ",0)");
+      ctx.fillStyle = gl; ctx.fillRect(sx - sr * 2.2, sy - sr * 2.2, sr * 4.4, sr * 4.4);
+      ctx.save(); ctx.beginPath(); ctx.arc(sx, sy, sr, 0, 7); ctx.clip();
+      var sg = ctx.createLinearGradient(0, sy - sr, 0, sy + sr);
+      sg.addColorStop(0, THEME.sun[0]); sg.addColorStop(1, THEME.sun[1]);
+      ctx.fillStyle = sg; ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+      ctx.fillStyle = skyGrad;
+      if (!(THEME.moon || THEME.plainSun)) for (var b = 0; b < 5; b++) ctx.fillRect(sx - sr, sy + sr * (0.1 + b * 0.19), sr * 2, 1 + b * 0.9);
+      ctx.restore();
+    }
     if (THEME.clouds) {
       ctx.fillStyle = "rgba(255,255,255,0.92)";
       for (var cq = 0; cq < clouds.length; cq++) {
+        if (THEME.cloudCols) ctx.fillStyle = THEME.cloudCols[cq % 2];
         var cd = clouds[cq], ccx = wrapPos(cd.x * W * 1.4 - bgA * W * 0.5, W * 1.4) - W * 0.2, ccy = cd.y * hz, cs = cd.s * H * 0.05;
         ctx.beginPath(); ctx.ellipse(ccx, ccy, cs * 2.2, cs * 0.8, 0, 0, 7); ctx.fill();
         ctx.beginPath(); ctx.ellipse(ccx - cs * 1.1, ccy + cs * 0.2, cs * 1.3, cs * 0.6, 0, 0, 7); ctx.fill();
@@ -1814,6 +1947,7 @@ button.small.alt { padding: 6px 7px; }
       drawGlows();
     }
     if (THEME.fx) drawFX();
+    if (THEME.rain) drawRain();
     ctx.restore();
 
     if (flash > 0) { ctx.fillStyle = "rgba(255,255,255," + (flash * 0.45).toFixed(2) + ")"; ctx.fillRect(0, 0, W, H); }
