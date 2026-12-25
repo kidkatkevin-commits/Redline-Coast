@@ -4,6 +4,7 @@ An arcade pseudo-3D racing game that runs in the browser. Open `index.html` or p
 
 - Level select with 9 tracks, 3 difficulties, weather (random, sunny, cloudy, rain), 5 traffic levels, and a random or set road
 - Near-miss bonuses, nitro, garage with car bodies and spoilers
+- Player levels: each race's score is added to your XP, with a bonus for every other player in your lobby. Saved on the device.
 - Keyboard, touch and gamepad controls (Esc to quit a run)
 - Lobbies: peer-to-peer over WebRTC (PeerJS). One player creates a lobby and shares the 4-digit code; the host must stay in it.
 - Everyone in a lobby starts together. If your time runs out first, you watch the friends still racing. The race ends when the last player runs out of time, then the results show laps and scores
