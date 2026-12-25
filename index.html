@@ -1065,10 +1065,18 @@ button.small.alt { padding: 6px 7px; }
       var hostId = P2P_PREFIX + code;
       return new Promise(function (resolve, reject) {
         if (!p2pAvailable()) { reject(new Error("nopeer")); return; }
-        var settled = false, peer, hostConn = null, conns = {}, roster = {}, mine = {}, list = [], cbs = [], closers = [], closed = false, isHost = false;
+        var settled = false, peer, hostConn = null, conns = {}, roster = {}, mine = {}, list = [], heard = {}, cbs = [], closers = [], closed = false, isHost = false;
         function fail(m) { if (settled) return; settled = true; clearTimeout(timer); try { peer.destroy(); } catch (e) {} reject(new Error(m)); }
         var timer = setTimeout(function () { fail("timeout"); }, 12000);
-        function notify() { cbs.slice().forEach(function (f) { try { f(); } catch (e) {} }); }
+        // Note when each player's position last changed. The list is resent whenever anyone sends anything, so its arrival alone says nothing.
+        function stamp() {
+          var now = Date.now();
+          list.forEach(function (e) {
+            var p = e.p || {}, k = p.z + "," + p.x + "," + p.v;
+            if (!heard[e.id] || heard[e.id].k !== k) heard[e.id] = { k: k, at: now };
+          });
+        }
+        function notify() { stamp(); cbs.slice().forEach(function (f) { try { f(); } catch (e) {} }); }
         function snapshot() {
           var out = [{ id: hostId, p: mine }];
           Object.keys(roster).forEach(function (id) { out.push({ id: id, p: roster[id] }); });
@@ -1092,8 +1100,8 @@ button.small.alt { padding: 6px 7px; }
           },
           peers: function () {
             var me = peer && peer.id, out = [];
-            if (isHost) { out.push({ isMe: true, presence: mine }); list.forEach(function (e) { if (e.id !== hostId) out.push({ isMe: false, presence: e.p || {} }); }); return out; }
-            list.forEach(function (e) { out.push({ isMe: e.id === me, presence: (e.id === me ? mine : e.p) || {} }); });
+            if (isHost) { out.push({ isMe: true, presence: mine }); list.forEach(function (e) { if (e.id !== hostId) out.push({ isMe: false, updatedAt: heard[e.id].at, presence: e.p || {} }); }); return out; }
+            list.forEach(function (e) { out.push({ isMe: e.id === me, updatedAt: heard[e.id].at, presence: (e.id === me ? mine : e.p) || {} }); });
             return out;
           },
           leave: function () { closed = true; try { peer.destroy(); } catch (e) {} return Promise.resolve(); }
