@@ -211,6 +211,38 @@ for (const role of ["host", "guest"]) {
   });
 }
 
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: a level picked during someone's results does not change them`, async (t) => {
+    const { page, errors } = await raceWithFriend(t, role, "GHOST", { gap: 1500, x: 0.5, v: 0 });
+    await page.keyboard.down("ArrowUp");
+    await page.clock.runFor(20000);
+    await page.keyboard.up("ArrowUp");
+    await page.evaluate(() => { window.friend.more = { st: "done", go: window.friend.player.go, s: 1, lp: 0.1 }; });
+    await page.clock.runFor(60000);
+    const laps = async () => (await rows(page, "#res .lrow")).find((r) => r.includes("(YOU)")).match(/[\d.]+ LAPS?/)[0];
+    const before = await laps();
+    await page.evaluate(() => Object.assign(window.friend.more, { tk: 8, tf: 0, sd: 0, ts: Date.now() + 1e6, j: 1 }));
+    await page.clock.runFor(1000);
+    assert.equal(await page.evaluate(() => window.friend.player.tk), 0, "the player has not picked a level themselves");
+    assert.equal(await laps(), before);
+    assert.deepEqual(errors, []);
+  });
+}
+
+test("letting go of nitro on the results screen does not start a new race", async (t) => {
+  const { page } = await openGame(t, { tk: 0, tf: 0, sd: 0 });
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.keyboard.down("Space");
+  await page.clock.runFor(42000);
+  await page.keyboard.down("Space"); // the key repeats while it is held
+  await page.keyboard.up("Space");
+  assert.ok(await page.isVisible("#res"));
+  await page.keyboard.press("Space");
+  assert.ok(await page.isHidden("#overlay"), "a new press should start the next race");
+});
+
 test("solo results show laps and total score", async (t) => {
   const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0 });
   await page.click("#go");
