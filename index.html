@@ -909,7 +909,8 @@ button.small.alt { padding: 6px 7px; }
   }
 
   // Solid player cars: both clients run the same check against each other's estimated position,
-  // so a bump nudges both cars apart and the faster car loses most of its closing speed.
+  // so a bump nudges both cars apart. Only a car that runs into a clearly slower one crashes and loses time.
+  // The margin covers speeds that are slightly out of date, so two evenly matched cars never both pay.
   function peerBumps(dt, pz) {
     bumpCd = Math.max(0, bumpCd - dt);
     if (!lobby || !runSd || state !== "race" || bumpCd > 0) return;
@@ -927,8 +928,9 @@ button.small.alt { padding: 6px 7px; }
       if (Math.abs(rel) > segL * 0.55 || !overlap(playerX, CAR_W, x, CAR_W, 0.85)) continue;
       var dir = playerX > x ? 1 : playerX < x ? -1 : ((mine && mine.peer < p.peer) ? -1 : 1);
       playerX += dir * 0.14;
-      if (speed > v) speed = v + (speed - v) * 0.35; else speed *= 0.97;
-      crash(0.6); bumpCd = 0.5;
+      if (speed > v + maxSpeed * 0.1) { speed = v + (speed - v) * 0.35; crash(0.6); }
+      else { shake = Math.max(shake, 0.3); blip(80, 0.12, "sawtooth", 0.08); }
+      bumpCd = 0.5;
       break;
     }
   }
