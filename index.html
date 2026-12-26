@@ -197,6 +197,28 @@ button.small.alt { padding: 6px 7px; }
 #gps.now svg { stroke: var(--ink); }
 #gps.now span { color: var(--ink); }
 
+/* Lap progress, lobby races only: under the score, or in its own row above the clock on narrow screens. */
+#stage { --strip: 40px; } /* height of the row of corner buttons */
+#prog i { font-style: normal; }
+#prog { position: absolute; top: calc(max(10px, env(safe-area-inset-top, 0px)) + var(--strip) + 24px + clamp(30px, 6vw, 56px)); left: 50%; width: min(46vw, 460px); height: 36px; transform: translateX(-50%); pointer-events: none; font-size: 8px; line-height: 1; color: var(--ink); }
+#prog[hidden] { display: none; }
+#pme { position: absolute; top: 0; padding: 2px 4px; white-space: nowrap; background: var(--ink); color: #0d0a1f; }
+#pline { position: absolute; left: 0; right: 0; top: 12px; height: 8px; box-sizing: content-box; margin: 0 -2px; background: var(--panel); border: 2px solid var(--ink); box-shadow: 3px 3px 0 #000; }
+#pfill { position: absolute; inset: 0; background: var(--cyan); transform-origin: left center; }
+#pline .cp { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: var(--amber); }
+#pline .fin { position: absolute; top: 0; right: 0; bottom: 0; width: 8px; background: repeating-conic-gradient(var(--ink) 0 25%, #000 0 50%) 0 0 / 4px 4px; }
+#pline .at { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; outline: 1px solid #000; }
+#pline .at.me { top: -4px; bottom: -4px; background: var(--ink); z-index: 1; }
+#prog .tag { position: absolute; top: 26px; left: 0; box-sizing: border-box; height: 14px; padding-top: 2px; text-align: center; border: 1px solid #000; }
+@media (max-width: 560px) {
+  #prog { top: calc(max(10px, env(safe-area-inset-top, 0px)) + var(--strip)); width: calc(100% - 32px); }
+  .withprog .hud-top { padding-top: calc(var(--strip) + 44px); }
+}
+/* A phone held sideways has no room under the score, so there it goes between the sound button and the GPS. */
+@media (max-height: 420px) and (min-width: 561px) {
+  #prog { top: max(10px, env(safe-area-inset-top, 0px)); left: calc(max(14px, env(safe-area-inset-left, 0px)) + 54px); right: calc(50% + 100px); width: auto; transform: none; }
+}
+
 #touch { position: absolute; left: 0; right: 0; bottom: 0; display: none; justify-content: space-between; align-items: flex-end; padding: 0 max(12px, env(safe-area-inset-right, 0px)) max(14px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); pointer-events: none; }
 #touch .grp { display: flex; gap: 10px; pointer-events: auto; }
 #touch .tb { width: clamp(64px, 17vw, 96px); height: clamp(64px, 17vw, 96px); padding: 0; display: grid; place-items: center; font-size: 22px; color: var(--ink); background: var(--panel); border: 3px solid var(--ink); box-shadow: 4px 4px 0 #000; touch-action: none; }
@@ -205,8 +227,9 @@ button.small.alt { padding: 6px 7px; }
 #watch { position: absolute; z-index: 4; left: 50%; top: calc(max(10px, env(safe-area-inset-top, 0px)) + 96px); transform: translateX(-50%); display: flex; gap: 10px; align-items: center; max-width: calc(100% - 24px); }
 #watch[hidden] { display: none; }
 #watch button { min-width: 44px; min-height: 40px; padding: 0 12px; font-size: 10px; }
+@media (min-height: 421px) { .withprog #watch { top: calc(max(10px, env(safe-area-inset-top, 0px)) + var(--strip) + 66px + clamp(30px, 6vw, 56px)); } } /* below the lap progress */
 #wname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(8px, 1.8vw, 11px); color: var(--ink); background: var(--panel); border: 3px solid var(--ink); padding: 11px 12px; }
-@media (max-width: 560px) { #watch { top: calc(max(10px, env(safe-area-inset-top, 0px)) + 222px); } } /* below the score list */
+@media (max-width: 560px) { #watch { top: calc(max(10px, env(safe-area-inset-top, 0px)) + 222px); } .withprog #watch { top: calc(max(10px, env(safe-area-inset-top, 0px)) + 266px); } } /* below the score list */
 .watching #touch { display: none; }
 .watching .hud-bot { margin-bottom: 0; }
 @media (pointer: coarse) {
@@ -225,6 +248,7 @@ button.small.alt { padding: 6px 7px; }
   #snd, #peek, #lbbtn, #quit { width: 40px; height: 40px; }
   #lbbtn { right: calc(max(14px, env(safe-area-inset-right, 0px)) + 48px); }
   .hud-top { padding-top: 48px; }
+  #stage { --strip: 48px; }
   #gps { height: 40px; }
 }
 @media (pointer: coarse) and (max-width: 560px) { .card:has(.lvl), .card:has(.gwrap) { padding-top: 40px; } } /* clear of the corner buttons */
@@ -251,6 +275,7 @@ button.small.alt { padding: 6px 7px; }
     <svg id="garrow" viewBox="0 0 24 24"><path d="M5 23V10H20M14 3l7 7-7 7"/></svg><b id="gtime"></b>
     <span>THEN</span><svg id="gthen" viewBox="0 0 24 24"><path d="M5 23V10H20M14 3l7 7-7 7"/></svg><i id="gbar"></i>
   </div>
+  <div id="prog" aria-hidden="true" hidden><div id="pline"><i id="pfill"></i></div><span id="pme"></span></div>
   <button id="snd" type="button" aria-label="Mute or unmute" title="Mute / unmute">&#9835;</button>
   <div id="msg" aria-live="polite"></div>
   <div id="nm" aria-live="polite"></div>
@@ -1182,6 +1207,45 @@ button.small.alt { padding: 6px 7px; }
     $("garrow").classList.toggle("left", t.dir < 0);
     $("gthen").classList.toggle("left", t.then < 0);
     $("gbar").style.transform = "scaleX(" + Math.min(1, left / GPS_BAR).toFixed(3) + ")";
+  }
+  /* ---------- lap progress ---------- */
+  // Only when racing with others: one lap laid out as a line, with its checkpoints and every racer still driving.
+  var progT = 0, progKey = "";
+  function updateProgress(dt) {
+    var on = !!lobby && state !== "title" && overlay.hidden && (xpMates > 0 || others().length > 0), el = $("prog");
+    if (el.hidden === on) { el.hidden = !on; $("stage").classList.toggle("withprog", on); progT = 1; }
+    progT += dt; if (!on || progT < 0.1) return; progT = 0;
+    var line = $("pline"), width = el.clientWidth, w = watched(), z = wrapPos(position + playerZ, trackLength), at = z / trackLength;
+    function add(parent, cls, left) { var d = document.createElement("i"); d.className = cls; d.style.left = left; parent.appendChild(d); return d; }
+    function pct(n) { return (n * 100).toFixed(2) + "%"; }
+    // the last checkpoint is the finish line, which has its own mark
+    var key = trackLength + ":" + gates.join();
+    if (progKey !== key) {
+      progKey = key;
+      line.querySelectorAll(".cp, .fin").forEach(function (d) { d.remove(); });
+      gates.slice(0, -1).forEach(function (g) { add(line, "cp", pct(g / segments.length)); });
+      add(line, "fin", "");
+    }
+    $("pfill").style.transform = "scaleX(" + at.toFixed(4) + ")";
+    // the car on screen is yours, or the friend's you are watching
+    setText("pme", (w ? w.name : "YOU") + " " + Math.floor(at * 100) + "%");
+    $("pme").style.left = pct(at); $("pme").style.transform = "translateX(-" + pct(at) + ")";
+    el.querySelectorAll(".at, .tag").forEach(function (d) { d.remove(); });
+    add(line, "at me", pct(at));
+    var tags = Object.keys(friends).filter(function (id) { return friends[id] !== w; }).map(function (id) {
+      var f = friends[id], c = carLook(f).col.body, laps = Math.round(f.lead - (w ? w.lead : 0) - (f.z - z) / trackLength); // laps ahead on the lap counter
+      add(line, "at", pct(f.z / trackLength)).style.background = c;
+      return { at: f.z / trackLength, col: c, text: Array.from(f.name)[0] + (laps ? (laps > 0 ? "+" : "") + laps : ""), w: laps ? 30 : 14 };
+    }).sort(function (a, b) { return a.at - b.at; });
+    // Name tags sit under their cars, pushed apart so that cars side by side can both be read.
+    var edge = 0, i, t;
+    for (i = 0; i < tags.length; i++) { t = tags[i]; t.x = Math.max(edge, t.at * width - t.w / 2); edge = t.x + t.w + 2; }
+    for (edge = width, i = tags.length - 1; i >= 0; i--) { t = tags[i]; t.x = Math.min(t.x, edge - t.w); edge = t.x - 2; }
+    tags.forEach(function (t) {
+      var d = add(el, "tag", t.x.toFixed(1) + "px"), rgb = t.col.match(/[\d.]+/g).map(Number);
+      d.style.width = t.w + "px"; d.style.background = t.col; d.textContent = t.text;
+      d.style.color = rgb[0] * 0.3 + rgb[1] * 0.59 + rgb[2] * 0.11 > 120 ? "#000" : "#fff";
+    });
   }
   function updateHud() {
     updateGps();
@@ -3371,7 +3435,7 @@ button.small.alt { padding: 6px 7px; }
   var last = performance.now();
   function frame(now) {
     var dt = Math.min(0.05, (now - last) / 1000); last = now;
-    pollPad(); syncQuit(); if (!holdRace(dt)) update(dt); render(); updateHud(); updateBoard(dt); engineSound();
+    pollPad(); syncQuit(); if (!holdRace(dt)) update(dt); render(); updateHud(); updateProgress(dt); updateBoard(dt); engineSound();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
