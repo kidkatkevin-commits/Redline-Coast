@@ -402,6 +402,25 @@ test("a solo race adds its score to XP once, and the level survives a reload", a
   assert.deepEqual(errors, []);
 });
 
+test("the score is multiplied by 1.0 on Easy, 1.2 on Normal and 1.4 on Hard", async (t) => {
+  // The same short straight drive with no traffic, so only the multiplier differs.
+  const scores = await Promise.all([0, 1, 2].map(async (df) => {
+    const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0, df, ly: 1 });
+    await page.click("#go");
+    assert.match(await page.textContent("#opts"), new RegExp(`Score x${["1\\.0", "1\\.2", "1\\.4"][df]}`));
+    await page.click("#go");
+    await page.clock.runFor(COUNTDOWN_MS);
+    await page.keyboard.down("ArrowUp");
+    await page.clock.runFor(4000);
+    const score = await hudNumber(page, "score");
+    assert.deepEqual(errors, []);
+    return score;
+  }));
+  assert.ok(scores[0] > 200, `the Easy score was ${scores[0]}`);
+  assert.ok(Math.abs(scores[1] / scores[0] - 1.2) < 0.03, `scores were ${scores}`);
+  assert.ok(Math.abs(scores[2] / scores[0] - 1.4) < 0.03, `scores were ${scores}`);
+});
+
 test("a race that is quit still adds its score", async (t) => {
   const { page } = await openGame(t, { tk: 0, tf: 0, sd: 0 });
   await page.click("#go");
