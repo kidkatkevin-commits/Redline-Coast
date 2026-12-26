@@ -765,6 +765,7 @@ button.small.alt { padding: 6px 7px; }
   var nmCombo = 0, nmTimer = 0, nmCount = 0;
   var hop = 0; // the car's jump after a bump, from 1 down to 0
   var slideV = 0; // sideways speed on slick roads
+  var hitD = -1e9; // runD at the last tree or rock hit
   var runD = 0, runLen = 1, newBest = false; // distance driven this race and the length of its lap, so laps are runD / runLen
   var raceId = 0, goAt = 0; // a lobby race: its id, and when the light goes green on the host's clock
   try { best = parseInt(localStorage.getItem("redline-best") || "0", 10) || 0; } catch (e) { best = 0; }
@@ -774,7 +775,7 @@ button.small.alt { padding: 6px 7px; }
 
   function resetGame() {
     position = segL * 2; playerX = 0; speed = 0; steerVis = 0; slideV = 0; hop = 0;
-    score = 0; nextSec = 5000; timeLeft = DIFFS[runDf].start; cps = 0; nitro = 1; boost = 0; shake = 0; flash = 0; overT = 0;
+    hitD = -1e9; score = 0; nextSec = 5000; timeLeft = DIFFS[runDf].start; cps = 0; nitro = 1; boost = 0; shake = 0; flash = 0; overT = 0;
     resetCars();
     prevP = runD = wrapPos(position + playerZ, trackLength); runLen = trackLength;
     gateArmed = [true, true];
@@ -854,6 +855,21 @@ button.small.alt { padding: 6px 7px; }
       o.type = type || "square"; o.frequency.value = freq;
       g.gain.setValueAtTime(vol || 0.06, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur);
+    } catch (e) {}
+  }
+
+  // Hitting a tree or rock: a low, soft thud with a short rustle of leaves.
+  function thump() {
+    if (!ac || muted) return;
+    try {
+      var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+      o.type = "sine"; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.14);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.3, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.28);
+      var n = ac.createBufferSource(), f = ac.createBiquadFilter(), ng = ac.createGain();
+      n.buffer = noiseBuf; f.type = "lowpass"; f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(300, t + 0.22);
+      ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(0.09, t + 0.01); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+      n.connect(f); f.connect(ng); ng.connect(ac.destination); n.start(t); n.stop(t + 0.26);
     } catch (e) {}
   }
 
@@ -2379,13 +2395,13 @@ button.small.alt { padding: 6px 7px; }
   }
 
   /* ---------- update ---------- */
-  function crash(power) {
+  function crash(power, soft) {
     shake = Math.max(shake, power); flash = 1; nitro = Math.max(0, nitro - 0.15);
     nmCombo = 0; nmTimer = 0;
     var nowT = performance.now();
     if (state === "race" && nowT - lastPenalty > 800) { lastPenalty = nowT; var pen = DIFFS[runDf].crash; timeLeft = Math.max(0, timeLeft - pen); if (!crashToast && pen) toast("-" + pen + "s"); }
     crashToast = false;
-    blip(80, 0.28, "sawtooth", 0.14);
+    if (soft) thump(); else blip(80, 0.28, "sawtooth", 0.14);
   }
 
   function update(dt) {
@@ -2458,14 +2474,14 @@ button.small.alt { padding: 6px 7px; }
     }
     hop = Math.max(0, hop - dt * 3.5);
 
-    // scenery hits
-    if (off && state === "race") {
+    // scenery hits. After one, the car squeezes past before anything can hit it again; otherwise holding the gas crashes it every frame.
+    if (off && state === "race" && runD - hitD > segL * 4) {
       for (var k = 0; k < 2; k++) {
         var sg = segments[(playerSeg.index + k) % segments.length];
         for (i = 0; i < sg.props.length; i++) {
           var pr = sg.props[i];
           if (pr.solid && speed > maxSpeed / 6 && overlap(playerX, CAR_W, pr.o, pr.cw, 1)) {
-            speed = maxSpeed / 6; crash(1);
+            speed = maxSpeed / 6; hitD = runD; crash(1, true);
             position = wrapPos(playerSeg.p1.world.z - playerZ, trackLength);
             k = 9; break;
           }

@@ -518,3 +518,19 @@ test("every speed bump and pothole in The Hood can be felt", async (t) => {
   assert.ok(total > 0);
   assert.equal(felt, total);
 });
+
+test("holding the gas into a tree crashes once, instead of over and over", async (t) => {
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0 }); // first track, no traffic
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  const start = await hudNumber(page, "time");
+  await page.keyboard.down("ArrowUp");
+  await page.keyboard.down("ArrowRight"); // off the road and into the trees
+  await page.clock.runFor(12000);
+  // A crash costs a second. Pinned against a tree, the car used to lose about one every second.
+  const lost = start - await hudNumber(page, "time") - 12;
+  assert.ok(lost >= 1, "the car should have hit a tree");
+  assert.ok(lost <= 4, `crashes cost ${lost} seconds`);
+  assert.deepEqual(errors, []);
+});
