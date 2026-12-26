@@ -1,0 +1,27 @@
+rules_version = '2';
+// Global scores for Redline Coast. Paste this whole file into Firestore > Rules, then press Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // One board per mode (s or m), level, traffic, difficulty and track layout. One score per player on each.
+    match /boards/{board}/scores/{player} {
+      allow list: if request.query.limit <= 20;
+      allow create: if mine() && validBoard() && validScore();
+      allow update: if mine() && validScore() && request.resource.data.s >= resource.data.s;
+      allow delete: if mine();
+
+      function mine() {
+        return request.auth != null && request.auth.uid == player;
+      }
+      function validBoard() {
+        return board.matches('[sm]-[0-9]{1,2}-[0-4]-[0-2]-[01]');
+      }
+      function validScore() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['n', 's', 't']) && d.keys().hasAll(['n', 's', 't'])
+          && d.n is string && d.n.matches('[A-Za-z0-9_-][A-Za-z0-9 _-]{0,11}')
+          && d.s is int && d.s > 0 && d.s <= 2000000
+          && d.t == request.time;
+      }
+    }
+  }
+}

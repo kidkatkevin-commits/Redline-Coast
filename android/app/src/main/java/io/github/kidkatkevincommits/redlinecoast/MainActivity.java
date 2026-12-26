@@ -20,7 +20,7 @@ import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
-/** Shows the packaged game full screen. The page comes from the app's own assets; only lobbies go online. */
+/** Shows the packaged game full screen. The page comes from the app's own assets; only lobbies and the world leaderboard go online. */
 public class MainActivity extends Activity {
     // Android reserves this host for packaged content. An https origin keeps saved scores in localStorage.
     private static final String HOST = "appassets.androidplatform.net";
@@ -99,7 +99,7 @@ public class MainActivity extends Activity {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             String path = request.getUrl().getPath();
-            if (!HOST.equals(request.getUrl().getHost()) || path == null) return null; // lobby traffic
+            if (!HOST.equals(request.getUrl().getHost()) || path == null) return null; // lobbies and the leaderboard
             try {
                 return new WebResourceResponse(mimeType(path), "utf-8", getAssets().open(path.substring(1)));
             } catch (IOException missing) {

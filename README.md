@@ -9,6 +9,7 @@ An arcade pseudo-3D racing game that runs in the browser. Open `index.html` or p
 - Keyboard, touch and gamepad controls (Esc or P pauses a solo race)
 - Lobbies: peer-to-peer over WebRTC (PeerJS). One player creates a lobby and shares the 4-digit code; the host must stay in it.
 - Everyone in a lobby starts together. If your time runs out first, you watch the friends still racing. The race ends when the last player runs out of time, then the results show laps and scores
+- World leaderboards for single player and for multiplayer, for players who choose to share their scores. Set up in [`firebase/`](firebase/README.md)
 - The countdown voice was made with [CMU Flite](http://cmuflite.org) (voice `cmu_us_rms`, Carnegie Mellon University)
 - The Android app in [`android/`](android/README.md) runs the same `index.html`.
 

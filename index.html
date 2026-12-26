@@ -130,6 +130,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .prow { display: flex; gap: 14px; align-items: center; padding: 8px 10px; background: rgba(0, 0, 0, 0.35); border: 2px solid rgba(255, 244, 224, 0.25); }
 .prow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .prow .rep, .rules a { color: var(--cyan); padding: 10px 0; }
+.blvl { min-width: 14em; text-align: center; align-self: center; font-size: 10px; color: var(--cyan); }
 .rules { display: flex; flex-direction: column; gap: 10px; text-align: left; }
 .lbhint { text-align: center; color: var(--amber); font-size: 9px; line-height: 1.8; padding: 6px; }
 #board { position: absolute; top: 100%; right: 0; white-space: nowrap; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; margin-top: 4px; }
@@ -1225,11 +1226,12 @@ button.small.alt { padding: 6px 7px; }
       '<h1>RACE RESULTS</h1><p id="resnote" aria-live="polite"></p><div class="lb" id="res"></div>' +
       '<p>' + (newBest ? "NEW HIGH SCORE!" : "BEST " + best) + ' &nbsp;|&nbsp; ' + cps + ' CHECKPOINT' + (cps === 1 ? "" : "S") + ' &nbsp;|&nbsp; ' + nmCount + ' NEAR MISS' + (nmCount === 1 ? "" : "ES") + '</p>' + xpHtml(xpGain) +
       '<p>' + TRACKS[runTrack].name + ' | ' + TRAFFIC_LEVELS[runTf].name + ' TRAFFIC | ' + DIFFS[runDf].name + '</p><p>' + runName + '</p>' +
-      '<div class="btns row"><button id="go" type="button">Race again</button><button id="watchbtn" class="alt" type="button">Watch friends</button><button id="lvlbtn" class="alt" type="button">Levels</button><button id="menubtn" class="alt" type="button">Menu</button></div>';
+      '<div class="btns row"><button id="go" type="button">Race again</button><button id="watchbtn" class="alt" type="button">Watch friends</button><button id="lvlbtn" class="alt" type="button">Levels</button>' + (cloudOn() ? '<button id="wldbtn" class="alt" type="button">World scores</button>' : "") + '<button id="menubtn" class="alt" type="button">Menu</button></div>';
     view = "over"; overlay.hidden = false;
     $("go").addEventListener("click", startGame);
     $("watchbtn").addEventListener("click", function () { watchNext(1); });
     $("lvlbtn").addEventListener("click", showLevels);
+    if ($("wldbtn")) $("wldbtn").addEventListener("click", function () { openBoard(runMode(), runTrack); });
     $("menubtn").addEventListener("click", showTitle);
     $("go").focus({ preventScroll: true }); card.scrollTop = 0;
     renderResults(); renderGo();
@@ -2037,30 +2039,201 @@ button.small.alt { padding: 6px 7px; }
     sync();
   }
 
+  /* ---------- global scores ---------- */
+  // Best scores of everyone who chose to share theirs, kept in a Firebase project (see firebase/README.md).
+  // Both values are public by design; firebase/firestore.rules decides what a player may change. Leave them empty to turn global scores off.
+  var CLOUD = { project: "", key: "" };
+  var CLOUD_TOP = 20, CLOUD_MAX = 2000000; // both limits are repeated in firestore.rules
+  // cloudBest: board -> { b: best score here, u: score uploaded, n: name uploaded }. It fills up before the player shares, so sharing later counts too.
+  var sharing = false, cloudBest = {}, cloudAuth = null, cloudToken = "", cloudTokenEnd = 0, cloudBusy = null, cloudCache = {};
+  try {
+    sharing = localStorage.getItem("redline-share") === "1";
+    cloudBest = JSON.parse(localStorage.getItem("redline-global")) || {};
+    cloudAuth = JSON.parse(localStorage.getItem("redline-global-id"));
+  } catch (e) {}
+  function cloudOn() { return !!(CLOUD.project && CLOUD.key); }
+  // Boards are split like the personal bests, plus "s" for single player and "m" for multiplayer.
+  function cloudBoard(mode, tk, tf, df, ly) { return [mode, tk, tf, df, ly].join("-"); }
+  function saveCloud() {
+    try {
+      localStorage.setItem("redline-share", sharing ? "1" : "0");
+      localStorage.setItem("redline-global", JSON.stringify(cloudBest));
+      if (cloudAuth) localStorage.setItem("redline-global-id", JSON.stringify(cloudAuth)); else localStorage.removeItem("redline-global-id");
+    } catch (e) {}
+  }
+  function cloudCall(url, body, token) {
+    var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 10000);
+    var head = { "Content-Type": "application/json" };
+    if (token) head.Authorization = "Bearer " + token;
+    return fetch(url, { method: "POST", headers: head, body: JSON.stringify(body), signal: stop.signal }).then(function (r) {
+      return r.json().then(function (j) { if (r.ok) return j; var err = new Error("cloud " + r.status); err.status = r.status; throw err; });
+    }).finally(function () { clearTimeout(timer); });
+  }
+  function cloudDocs() { return "projects/" + CLOUD.project + "/databases/(default)/documents"; }
+  function cloudUrl(rest) { return "https://firestore.googleapis.com/v1/" + cloudDocs() + rest + "?key=" + CLOUD.key; }
+  // A nameless account made on the first upload, so that only this device can change its scores.
+  function cloudSignIn() {
+    if (cloudToken && Date.now() < cloudTokenEnd) return Promise.resolve(cloudToken);
+    function keep(id, refresh, token, secs) {
+      cloudAuth = { id: id, r: refresh }; cloudToken = token; cloudTokenEnd = Date.now() + (secs - 120) * 1000;
+      saveCloud(); return token;
+    }
+    if (cloudAuth && cloudAuth.r) {
+      return cloudCall("https://securetoken.googleapis.com/v1/token?key=" + CLOUD.key, { grant_type: "refresh_token", refresh_token: cloudAuth.r }).then(function (j) {
+        return keep(j.user_id, j.refresh_token, j.id_token, +j.expires_in);
+      }, function (err) {
+        if (err.status !== 400) throw err;
+        forgetUploads(); return cloudSignIn(); // the account is gone, so start a new one
+      });
+    }
+    return cloudCall("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + CLOUD.key, { returnSecureToken: true }).then(function (j) {
+      return keep(j.localId, j.refreshToken, j.idToken, +j.expiresIn);
+    });
+  }
+  function forgetUploads() {
+    cloudAuth = null; cloudToken = ""; cloudCache = {};
+    Object.keys(cloudBest).forEach(function (k) { cloudBest[k].u = 0; cloudBest[k].n = ""; });
+    saveCloud();
+  }
+  // One request at a time, in order, so an upload and a removal cannot overtake each other.
+  function cloudQueue(job) {
+    cloudBusy = (cloudBusy || Promise.resolve()).catch(function () {}).then(job);
+    return cloudBusy;
+  }
+  // Upload every best or name that changed. What fails, for example offline, goes out with the next upload.
+  function cloudUpload() {
+    if (!cloudOn() || !sharing) return Promise.resolve();
+    return cloudQueue(function () {
+      var name = myName;
+      function due() { return Object.keys(cloudBest).filter(function (k) { var c = cloudBest[k]; return c.b > c.u || c.n !== name; }); }
+      if (!sharing || !due().length) return;
+      return cloudSignIn().then(function (token) {
+        var sent = {}, writes = due().map(function (k) {
+          sent[k] = cloudBest[k].b;
+          return {
+            update: { name: cloudDocs() + "/boards/" + k + "/scores/" + cloudAuth.id, fields: { n: { stringValue: name }, s: { integerValue: String(sent[k]) } } },
+            updateTransforms: [{ fieldPath: "t", setToServerValue: "REQUEST_TIME" }]
+          };
+        });
+        return cloudCall(cloudUrl(":commit"), { writes: writes }, token).then(function () {
+          Object.keys(sent).forEach(function (k) { cloudBest[k].u = sent[k]; cloudBest[k].n = name; delete cloudCache[k]; });
+          saveCloud();
+        });
+      });
+    });
+  }
+  // Take this player's scores off every board and delete the nameless account.
+  function cloudRemove() {
+    sharing = false; saveCloud();
+    return cloudQueue(function () {
+      if (!cloudAuth) return;
+      return cloudSignIn().then(function (token) {
+        var writes = Object.keys(cloudBest).map(function (k) { return { delete: cloudDocs() + "/boards/" + k + "/scores/" + cloudAuth.id }; });
+        return cloudCall(cloudUrl(":commit"), { writes: writes }, token).then(function () {
+          return cloudCall("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=" + CLOUD.key, { idToken: token });
+        });
+      }).then(forgetUploads);
+    });
+  }
+  function cloudTop(board) {
+    var hit = cloudCache[board];
+    if (hit && Date.now() - hit.at < 60000) return Promise.resolve(hit.rows);
+    return cloudCall(cloudUrl("/boards/" + board + ":runQuery"), {
+      structuredQuery: { from: [{ collectionId: "scores" }], orderBy: [{ field: { fieldPath: "s" }, direction: "DESCENDING" }], limit: CLOUD_TOP }
+    }).then(function (list) {
+      var rows = list.filter(function (x) { return x.document; }).map(function (x) {
+        var f = x.document.fields || {}, id = x.document.name.split("/").pop();
+        return { id: id, name: cleanName(f.n && f.n.stringValue) || "PLAYER", v: num(f.s && f.s.integerValue) };
+      });
+      cloudCache[board] = { at: Date.now(), rows: rows };
+      return rows;
+    });
+  }
+  // Called with the final score of a race. It counts as multiplayer once anyone else took part.
+  function noteCloudScore(f) {
+    if (!cloudOn() || f <= 0 || f > CLOUD_MAX) return;
+    var k = cloudBoard(runMode(), runTrack, runTf, runDf, runLy), c = cloudBest[k] || (cloudBest[k] = { b: 0, u: 0, n: "" });
+    if (f > c.b) { c.b = f; saveCloud(); }
+    cloudUpload().catch(function () {});
+  }
+  function runMode() { return Object.keys(results).length > 1 ? "m" : "s"; }
+
   /* ---------- leaderboard ---------- */
+  var boardTab = "mine", boardTk = 0, boardFrom = "";
+  // mode and tk: the board to open, or nothing for the one that fits what the player is doing
+  function openBoard(mode, tk) {
+    boardFrom = view === "over" ? "over" : "";
+    boardTab = !cloudOn() ? "mine" : mode || (lobby ? "m" : "s"); boardTk = tk === undefined ? cfg.tk : tk;
+    showBoard();
+  }
+  function boardBack() { if (boardFrom === "over" && state === "over") showOver(); else showTitle(); }
+  function boardRow(el, i, name, score, me) {
+    var row = document.createElement("div"); row.className = "lrow" + (me ? " me" : ""); row.style.cssText = "display:flex;gap:10px;padding:5px 10px";
+    var nm = document.createElement("span"); nm.style.cssText = "flex:1;min-width:0;text-align:left"; nm.textContent = (i ? i + ". " : "") + name;
+    var sc = document.createElement("span"); sc.style.cssText = "text-align:right"; sc.textContent = score;
+    row.appendChild(nm); row.appendChild(sc); el.appendChild(row);
+  }
+  function boardHint(el, text) { var h = document.createElement("div"); h.className = "lbhint"; h.textContent = text; el.appendChild(h); }
   function showBoard() {
     view = "board"; overlay.hidden = false; overlay.classList.remove("peeked"); $("peek").innerHTML = "&#10005;";
-    var tf = cfg.tf, html = '<h1>LEADERBOARD</h1><label class="field">DRIVER NAME<input type="text" id="bname" maxlength="12" autocomplete="off" spellcheck="false"></label>' +
-      '<p>PERSONAL BESTS | ' + TRAFFIC_LEVELS[tf].name + ' TRAFFIC | ' + DIFFS[cfg.df].name + ' | ' + LAYOUTS[cfg.ly] + '</p><div class="lb" id="bpers"></div>';
-    if (lobby) html += '<p>LOBBY ' + lobbyCode + '</p><div class="lb" id="blob"></div>';
+    var tf = cfg.tf, mine = boardTab === "mine", html = '<h1>LEADERBOARD</h1>';
+    if (cloudOn()) html += '<div class="optrow" id="btabs"></div>';
+    html += '<label class="field">DRIVER NAME<input type="text" id="bname" maxlength="12" autocomplete="off" spellcheck="false"></label>';
+    if (!mine) html += '<div class="optrow" id="blevel"><button type="button" class="small alt" aria-label="Previous level">&#9664;</button><span class="blvl"></span><button type="button" class="small alt" aria-label="Next level">&#9654;</button></div>';
+    html += '<p>' + (mine ? "PERSONAL BESTS" : "WORLD TOP " + CLOUD_TOP) + ' | ' + TRAFFIC_LEVELS[tf].name + ' TRAFFIC | ' + DIFFS[cfg.df].name + ' | ' + LAYOUTS[cfg.ly] + '</p><div class="lb" id="bpers"></div>';
+    if (!mine) html += '<div class="rules" id="bshare"></div>';
+    if (lobby && boardTab !== "s") html += '<p>LOBBY ' + lobbyCode + '</p><div class="lb" id="blob"></div>';
     html += '<div class="btns row"><button id="bback" type="button">Back</button></div>';
     card.innerHTML = html;
     $("bname").value = myName;
     $("bname").addEventListener("change", function () { if (takeName(this)) { pushPresence(); showBoard(); } });
-    var rows = [];
-    TRACKS.forEach(function (t, i) {
-      rows.push({ name: t.name, v: readBestAt(bestKey(i, tf, cfg.df, cfg.ly)) });
+    if (cloudOn()) [["s", "SINGLE PLAYER"], ["m", "MULTIPLAYER"], ["mine", "MY BESTS"]].forEach(function (o) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "small " + (boardTab === o[0] ? "sel" : "alt"); b.textContent = o[1];
+      b.setAttribute("aria-pressed", String(boardTab === o[0]));
+      b.addEventListener("click", function () { boardTab = o[0]; showBoard(); });
+      $("btabs").appendChild(b);
     });
-    rows.sort(function (a, b) { return b.v - a.v; });
-    var el = $("bpers");
-    rows.forEach(function (r, i) {
-      var row = document.createElement("div"); row.className = "lrow" + (i === 0 && r.v > 0 ? " me" : ""); row.style.cssText = "display:flex;gap:10px;padding:5px 10px";
-      var nm = document.createElement("span"); nm.style.cssText = "flex:1;min-width:0;text-align:left"; nm.textContent = (i + 1) + ". " + r.name;
-      var sc = document.createElement("span"); sc.style.cssText = "text-align:right"; sc.textContent = r.v > 0 ? myName + "  " + r.v : "-";
-      row.appendChild(nm); row.appendChild(sc); el.appendChild(row);
+    if (mine) {
+      var rows = TRACKS.map(function (t, i) { return { name: t.name, v: readBestAt(bestKey(i, tf, cfg.df, cfg.ly)) }; });
+      rows.sort(function (a, b) { return b.v - a.v; });
+      rows.forEach(function (r, i) { boardRow($("bpers"), i + 1, r.name, r.v > 0 ? myName + "  " + r.v : "-", i === 0 && r.v > 0); });
+    } else {
+      $("blevel").querySelector("span").textContent = TRACKS[boardTk].name;
+      $("blevel").querySelectorAll("button").forEach(function (b, i) {
+        b.addEventListener("click", function () { boardTk = (boardTk + (i ? 1 : -1) + TRACKS.length) % TRACKS.length; showBoard(); });
+      });
+      renderShare(); renderWorld();
+    }
+    if ($("blob")) renderBoard($("blob"));
+    $("bback").addEventListener("click", boardBack);
+  }
+  function renderWorld() {
+    var el = $("bpers"), board = cloudBoard(boardTab, boardTk, cfg.tf, cfg.df, cfg.ly);
+    boardHint(el, "LOADING...");
+    cloudUpload().catch(function () {}).then(function () { return cloudTop(board); }).then(function (rows) {
+      if (!el.isConnected) return; // the player moved on to another board
+      el.textContent = "";
+      var id = cloudAuth && cloudAuth.id, mine = (cloudBest[board] || {}).b;
+      rows.forEach(function (r, i) { boardRow(el, i + 1, r.name + (r.id === id ? " (YOU)" : ""), String(r.v), r.id === id); });
+      if (!rows.length) boardHint(el, "NO SCORES HERE YET. BE THE FIRST!");
+      if (mine && !rows.some(function (r) { return r.id === id; })) boardRow(el, 0, myName + (sharing ? " (YOU)" : " (NOT SHARED)"), String(mine), true);
+    }).catch(function () {
+      if (el.isConnected) { el.textContent = ""; boardHint(el, "COULD NOT LOAD SCORES. CHECK YOUR CONNECTION AND TRY AGAIN."); }
     });
-    if (lobby) renderBoard($("blob"));
-    $("bback").addEventListener("click", showTitle);
+  }
+  // Names and scores only go public after the player says so here, and can be taken down again.
+  function renderShare() {
+    var el = $("bshare");
+    el.innerHTML = '<p>' + (sharing ? "Your driver name and best scores are on the world boards." : "Join the world boards? Everyone who plays will see your driver name and best scores. Do not use your real name.") + '</p>' +
+      '<div class="btns row"><button id="bshbtn" class="small' + (sharing ? " alt" : "") + '" type="button">' + (sharing ? "Remove my scores" : "Share my scores") + '</button></div>' +
+      '<p><a href="' + REPORTS + '?title=' + encodeURIComponent("Leaderboard report") + '&body=' + encodeURIComponent("Player name: \nLevel: \nWhat is wrong: ") + '" target="_blank" rel="noopener">Report a name or score</a> &nbsp;|&nbsp; <a href="' + HOME + 'privacy.html" target="_blank" rel="noopener">Privacy</a></p>';
+    $("bshbtn").addEventListener("click", function () {
+      this.disabled = true;
+      if (!sharing) { sharing = true; saveCloud(); showBoard(); return; }
+      cloudRemove().then(function () { toast("SCORES REMOVED"); }, function () {
+        sharing = true; saveCloud(); toast("COULD NOT REMOVE. TRY AGAIN"); // still up there, so keep offering the button
+      }).then(function () { if (el.isConnected) showBoard(); });
+    });
   }
 
   /* ---------- lobby (live room) ---------- */
@@ -2308,6 +2481,7 @@ button.small.alt { padding: 6px 7px; }
     var f = Math.floor(score);
     best = readBest(); newBest = f > best;
     if (newBest) { best = f; try { localStorage.setItem(runKey(), String(best)); } catch (e) {} }
+    noteCloudScore(f);
   }
   function finishRun() {
     var f = Math.floor(score);
@@ -3248,6 +3422,7 @@ button.small.alt { padding: 6px 7px; }
       if (overlay.classList.contains("peeked")) { overlay.classList.remove("peeked"); $("peek").innerHTML = "&#10005;"; }
       else if (view === "levels") levelsBack();
       else if (view === "players") showLobby();
+      else if (view === "board") boardBack();
       else if (view !== "menu") showTitle();
     } else if (watching) showOver();
     else if (!lobby && (state === "race" || state === "count")) pauseGame();
@@ -3352,7 +3527,7 @@ button.small.alt { padding: 6px 7px; }
   bindTouch("tb", "b"); bindTouch("tn", "n");
   function toggleSound() { muted = !muted; $("snd").classList.toggle("off", muted); try { localStorage.setItem("redline-muted", muted ? "1" : "0"); } catch (e) {} }
   try { if (localStorage.getItem("redline-muted") === "1") toggleSound(); } catch (e) {}
-  $("lbbtn").addEventListener("click", function () { this.blur(); showBoard(); });
+  $("lbbtn").addEventListener("click", function () { this.blur(); openBoard(); });
   $("peek").addEventListener("click", function () {
     var on = overlay.classList.toggle("peeked"); this.innerHTML = on ? "&#9776;" : "&#10005;"; this.blur();
   });

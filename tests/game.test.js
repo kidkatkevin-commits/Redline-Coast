@@ -15,7 +15,7 @@ let browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { if (browser) await browser.close(); });
 
-async function openGame(t, cfg) {
+async function openGame(t, cfg, cloud) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   t.after(() => page.close());
   const errors = [];
@@ -23,7 +23,8 @@ async function openGame(t, cfg) {
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   await page.route("**/*", (route) => {
     const url = route.request().url();
-    if (url === URL) return route.fulfill({ path: GAME });
+    if (url === URL) return cloud ? route.fulfill({ contentType: "text/html", body: withCloud() }) : route.fulfill({ path: GAME });
+    if (cloud && url.includes(".googleapis.com/v1/")) return cloud(route);
     if (url.includes("peerjs")) return route.fulfill({ path: FAKE_PEER });
     return route.fulfill({ status: 204 }); // web fonts and anything else: stay offline
   });
@@ -86,8 +87,8 @@ test("nitro drains at a rate that makes a full tank last about four and a half s
 
 /* ---------- two-player lobby ---------- */
 // The player stays parked, so the player's car only ever changes lane when the friend bumps it.
-async function joinFriend(t, role) {
-  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0 }); // first track, no traffic
+async function joinFriend(t, role, cloud) {
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0 }, cloud); // first track, no traffic
   await page.click("#lobbybtn");
   await page.click("#rok"); // the lobby rules come first
   if (role === "host") {
@@ -677,4 +678,91 @@ test("the music is quiet at a standstill, brings in distorted guitars at speed, 
   await page.clock.runFor(4000);
   assert.equal(await notesDuring(2000), 0, "the guitars should leave once the car has stopped");
   assert.deepEqual(errors, []);
+});
+
+/* ---------- world leaderboard ---------- */
+const CLOUD_LINE = /var CLOUD = \{ project: "[^"]*", key: "[^"]*" \};/;
+function withCloud() {
+  const html = fs.readFileSync(GAME, "utf8");
+  assert.match(html, CLOUD_LINE);
+  return html.replace(CLOUD_LINE, 'var CLOUD = { project: "test", key: "key" };');
+}
+
+// Stands in for Firebase: one player account, and scores kept as { board: { player: { n, s } } }.
+function fakeCloud() {
+  const boards = {}, calls = [];
+  const handle = async (route) => {
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const url = route.request().url(), body = route.request().postDataJSON();
+    calls.push(url);
+    let reply = {};
+    if (url.includes("accounts:signUp")) reply = { localId: "me", idToken: "token", refreshToken: "refresh", expiresIn: "3600" };
+    else if (url.includes(":commit")) {
+      assert.equal(route.request().headers().authorization, "Bearer token");
+      for (const w of body.writes) {
+        const [, board, id] = (w.delete || w.update.name).match(/boards\/(.+)\/scores\/(.+)$/);
+        boards[board] = boards[board] || {};
+        if (w.delete) delete boards[board][id];
+        else boards[board][id] = { n: w.update.fields.n.stringValue, s: Number(w.update.fields.s.integerValue) };
+      }
+    } else if (url.includes(":runQuery")) {
+      const board = url.match(/boards\/(.+):runQuery/)[1];
+      const top = Object.entries(boards[board] || {}).sort((a, b) => b[1].s - a[1].s).slice(0, body.structuredQuery.limit);
+      reply = top.length ? top.map(([id, r]) => ({ document: { name: `x/boards/${board}/scores/${id}`, fields: { n: { stringValue: r.n }, s: { integerValue: String(r.s) } } } })) : [{ readTime: "now" }];
+    }
+    return route.fulfill({ headers, contentType: "application/json", body: JSON.stringify(reply) });
+  };
+  return { boards, calls, handle };
+}
+const worldRows = async (page) => { await page.waitForFunction(() => !/LOADING/.test(document.getElementById("bpers").textContent)); return rows(page, "#bpers > div"); };
+
+test("a solo score reaches the single player world board only after the player shares it, and can be removed", async (t) => {
+  const cloud = fakeCloud(), board = "s-0-0-1-1";
+  cloud.boards[board] = { a: { n: "AMY", s: 999999 }, b: { n: "FUCK", s: 1 } };
+  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0, ly: 1 }, cloud.handle);
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.keyboard.down("ArrowUp");
+  await page.clock.runFor(3000);
+  await page.keyboard.up("ArrowUp");
+  await page.clock.runFor(60000); // until the time runs out
+  assert.deepEqual(cloud.calls, [], "nothing goes online before the player asks");
+  await page.click("#wldbtn");
+  let list = await worldRows(page);
+  assert.match(list[0], /AMY.*999999/);
+  assert.match(list[1], /PLAYER/, "an offensive name is not shown");
+  assert.match(list[2], /NOT SHARED/);
+  assert.equal(cloud.boards[board].me, undefined);
+  await page.click("#bshbtn");
+  await page.waitForFunction(() => /\(YOU\)/.test(document.getElementById("bpers").textContent));
+  assert.ok(cloud.boards[board].me.s > 0);
+  await page.click("#bshbtn");
+  await page.waitForFunction(() => /NOT SHARED/.test(document.getElementById("bpers").textContent));
+  assert.equal(cloud.boards[board].me, undefined);
+  assert.ok(cloud.calls.some((u) => u.includes("accounts:delete")));
+  assert.deepEqual(errors, []);
+});
+
+test("a race with a friend counts for the multiplayer world board, also when the player quits", async (t) => {
+  const cloud = fakeCloud();
+  const { page, errors } = await joinFriend(t, "host", cloud.handle);
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.evaluate(() => { const go = window.friend.player.go; window.friend.more = { go, st: "racing", s: 10, lp: 0 }; });
+  await page.keyboard.down("ArrowUp");
+  await page.clock.runFor(3000);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const saved = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("redline-global"))));
+  assert.deepEqual(saved, ["m-0-0-1-0"]);
+  assert.deepEqual(errors, []);
+});
+
+test("without a Firebase project the leaderboard shows only personal bests", async (t) => {
+  const page = await openInside(t);
+  await page.evaluate(() => window.inGame('CLOUD.project = ""; openBoard()'));
+  assert.equal(await page.locator("#btabs, #bshare").count(), 0);
+  assert.match(await page.textContent("#card"), /PERSONAL BESTS/);
 });
