@@ -593,6 +593,61 @@ for (const [name, viewport] of [["upright", { width: 360, height: 740 }], ["side
   });
 }
 
+/* ---------- lap progress ---------- */
+for (const role of ["host", "guest"]) {
+  test(`lobby as ${role}: the lap progress shows both racers, and friends who are out disappear from it`, async (t) => {
+    const { page, errors } = await raceWithFriend(t, role, "GHOST", { gap: 20000, x: 0.5, v: 0 });
+    const lead = () => page.evaluate(() => {
+      const [me, other] = [".at.me", ".at:not(.me)"].map((s) => parseFloat(document.querySelector("#pline " + s).style.left));
+      return other - me;
+    });
+    assert.match(await page.textContent("#pme"), /^YOU \d+%$/);
+    assert.deepEqual(await rows(page, "#prog .tag"), ["F"]);
+    const near = await lead();
+    assert.ok(near > 0, "the friend is ahead");
+    await page.evaluate(() => { window.friend.gap = 40000; });
+    await page.clock.runFor(500);
+    const far = await lead();
+    assert.ok(Math.abs(far - 2 * near) < 0.1, `twice as far ahead should be twice as far along: ${near} then ${far}`);
+    const lap = await page.evaluate(() => window.friend.player.lp);
+    await page.evaluate((lp) => { window.friend.more = { lp }; }, lap + far / 100 + 1);
+    await page.clock.runFor(500);
+    assert.deepEqual(await rows(page, "#prog .tag"), ["F+1"], "a lap ahead");
+    await page.evaluate(() => { window.friend.more = { st: "done" }; });
+    await page.clock.runFor(500);
+    assert.deepEqual(await rows(page, "#prog .tag"), []);
+    assert.deepEqual(errors, []);
+  });
+}
+
+test("a solo race has no lap progress bar", async (t) => {
+  const { page } = await openGame(t);
+  await startSolo(page);
+  assert.ok(await page.isVisible("#gps"), "the race should be on");
+  assert.ok(await page.isHidden("#prog"));
+});
+
+for (const [name, viewport] of [["upright", { width: 360, height: 740 }], ["sideways", { width: 740, height: 360 }], ["small sideways", { width: 640, height: 320 }]]) {
+  test(`the lap progress covers nothing on ${name} phones, and side by side friends can both be read`, async (t) => {
+    const page = await openInside(t, { viewport, hasTouch: true, isMobile: true });
+    await page.waitForSelector("#go");
+    await page.evaluate(() => window.inGame(`
+      const pal = (peer, at) => ({ peer, isMe: false, updatedAt: Date.now(), presence: { n: peer, c: [0, 255, 0], st: "racing", rk: runTrack, rl: runSeed, rly: runLy, z: at * trackLength, x: 0, v: 0, lp: 1 + at } });
+      lobby = { peers: () => [{ peer: "me", isMe: true, presence: {} }, pal("ANN", 0.99), pal("BOB", 0.99), pal("CAT", 0.01)], presence: () => Promise.resolve(), now: () => Date.now() };
+      beginRace(null); state = "race"; trackFriends(0); updateProgress(1);`));
+    const box = (sel) => page.locator(sel).boundingBox();
+    const apart = (a, b) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+    const bar = await box("#prog");
+    for (const id of ["snd", "quit", "gps", "time", "score", "lap", "cp"]) assert.ok(apart(bar, await box("#" + id)), `it overlaps #${id}`);
+    const tags = await page.locator("#prog .tag").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+    assert.equal(tags.length, 3);
+    tags.forEach((a, i) => {
+      assert.ok(a.left >= bar.x - 0.5 && a.right <= bar.x + bar.width + 0.5, "a tag sticks out");
+      tags.slice(i + 1).forEach((b) => assert.ok(apart(a, b), "two tags overlap"));
+    });
+  });
+}
+
 test("holding the gas into the trees crashes once per tree, instead of over and over", async (t) => {
   const page = await openInside(t);
   // The set track, so that the trees are always in the same places.
