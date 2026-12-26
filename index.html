@@ -404,11 +404,11 @@ button.small.alt { padding: 6px 7px; }
     }
   ];
   var TRAFFIC_LEVELS =[{ name: "NONE", n: 0 }, { name: "LIGHT", n: 22 }, { name: "NORMAL", n: 43 }, { name: "HEAVY", n: 70 }, { name: "RUSH", n: 100 }];
-  // Normal is the game's original balance. pull: how hard corners push you wide. crash: seconds lost per crash.
+  // Normal is the game's original balance. pull: how hard corners push you wide. crash: seconds lost per crash. mult: every point earned is multiplied by this.
   var DIFFS = [
-    { name: "EASY", start: 45, bonus: 1.12, pull: 0.85, crash: 0, info: "More time, gentler corners, crashes cost no time." },
-    { name: "NORMAL", start: 40, bonus: 1, pull: 1, crash: 1, info: "Crashes cost 1 second." },
-    { name: "HARD", start: 36, bonus: 0.92, pull: 1.12, crash: 2, info: "Less time, corners push you wide, crashes cost 2 seconds." }
+    { name: "EASY", start: 45, bonus: 1.12, pull: 0.85, crash: 0, mult: 1, info: "More time, gentler corners, crashes cost no time. Score x1.0." },
+    { name: "NORMAL", start: 40, bonus: 1, pull: 1, crash: 1, mult: 1.2, info: "Crashes cost 1 second. Score x1.2." },
+    { name: "HARD", start: 36, bonus: 0.92, pull: 1.12, crash: 2, mult: 1.4, info: "Less time, corners push you wide, crashes cost 2 seconds. Score x1.4." }
   ];
   var LAYOUTS = ["RANDOM TRACK", "SET TRACK"];
   // cfg: tk level, tf traffic, sd solid friends, df difficulty, wx weather (0 random, else 1 + weather), ly layout, ls race seed
@@ -778,7 +778,7 @@ button.small.alt { padding: 6px 7px; }
   /* ---------- game state ---------- */
   var state = "title"; // title | count | race | over
   var position = 0, playerX = 0, speed = 0, steerVis = 0;
-  var score = 0, nextSec = 5000, timeLeft = 40, cps = 0, nitro = 1, nitroOn = false, boost = 0;
+  var score = 0, basePts = 0, nextSec = 5000, timeLeft = 40, cps = 0, nitro = 1, nitroOn = false, boost = 0;
   var lastPenalty = 0, crashToast = false, shake = 0, flash = 0, cdT = 0, lastCd = 0, overT = 0, demoT = 0, bounce = 0, braking_ = false;
   var bgA = 0, bgB = 0, best = 0, prevP = 0, view = "menu";
   var nmCombo = 0, nmTimer = 0, nmCount = 0;
@@ -794,12 +794,16 @@ button.small.alt { padding: 6px 7px; }
 
   function resetGame() {
     position = segL * 2; playerX = 0; speed = 0; steerVis = 0; slideV = 0; hop = 0;
-    hitD = -1e9; score = 0; nextSec = 5000; timeLeft = DIFFS[runDf].start; cps = 0; nitro = 1; boost = 0; shake = 0; flash = 0; overT = 0;
+    hitD = -1e9; score = basePts = 0; nextSec = 5000; timeLeft = DIFFS[runDf].start; cps = 0; nitro = 1; boost = 0; shake = 0; flash = 0; overT = 0;
     resetCars();
     prevP = runD = wrapPos(position + playerZ, trackLength); runLen = trackLength;
     gateArmed = [true, true];
     nmCombo = 0; nmTimer = 0; nmCount = 0; xpMates = 0;
   }
+
+  // Adds points to the score, times the difficulty's multiplier. The bonus seconds count basePts, the points
+  // before the multiplier, so a higher multiplier doesn't also make the race longer.
+  function earn(pts) { basePts += pts; score += pts * DIFFS[runDf].mult; }
 
   /* ---------- player level ---------- */
   // Every race adds its score to your XP, saved on this device. A Normal race scores very roughly 30,000.
@@ -1224,7 +1228,7 @@ button.small.alt { padding: 6px 7px; }
     card.innerHTML =
       '<h1>RACE RESULTS</h1><p id="resnote" aria-live="polite"></p><div class="lb" id="res"></div>' +
       '<p>' + (newBest ? "NEW HIGH SCORE!" : "BEST " + best) + ' &nbsp;|&nbsp; ' + cps + ' CHECKPOINT' + (cps === 1 ? "" : "S") + ' &nbsp;|&nbsp; ' + nmCount + ' NEAR MISS' + (nmCount === 1 ? "" : "ES") + '</p>' + xpHtml(xpGain) +
-      '<p>' + TRACKS[runTrack].name + ' | ' + TRAFFIC_LEVELS[runTf].name + ' TRAFFIC | ' + DIFFS[runDf].name + '</p><p>' + runName + '</p>' +
+      '<p>' + TRACKS[runTrack].name + ' | ' + TRAFFIC_LEVELS[runTf].name + ' TRAFFIC | ' + DIFFS[runDf].name + ' x' + DIFFS[runDf].mult.toFixed(1) + '</p><p>' + runName + '</p>' +
       '<div class="btns row"><button id="go" type="button">Race again</button><button id="watchbtn" class="alt" type="button">Watch friends</button><button id="lvlbtn" class="alt" type="button">Levels</button><button id="menubtn" class="alt" type="button">Menu</button></div>';
     view = "over"; overlay.hidden = false;
     $("go").addEventListener("click", startGame);
@@ -2075,7 +2079,7 @@ button.small.alt { padding: 6px 7px; }
   // The player who creates a lobby is the host. Everyone else connects straight to the host over WebRTC (PeerJS),
   // and the host shares the roster back out. The free PeerJS broker is only used to introduce the browsers.
   // Change the number whenever lobbies stop working with older versions of the game, so that the two cannot meet.
-  var P2P_PREFIX = "redline-coast-v4-";
+  var P2P_PREFIX = "redline-coast-v5-";
   var BROKER_ERRORS = { network: 1, disconnected: 1, "server-error": 1, "socket-error": 1, "socket-closed": 1 };
   function p2pAvailable() { return typeof window.Peer === "function"; }
   var p2pApi = {
@@ -2694,14 +2698,14 @@ button.small.alt { padding: 6px 7px; }
         crashToast = true; crash(1); rel = 0;
         toast("CRASH!" + (DIFFS[runDf].crash ? " -" + DIFFS[runDf].crash + "s" : ""));
       } else if (c.prevRel > 0 && rel <= 0 && c.prevRel < segL * 3 && state === "race") {
-        score += 250;
+        earn(250);
         var gap = Math.abs(playerX - c.offset) * 0.4 / CAR_W, spd2 = speed / maxSpeed;
         if (gap < 0.62 && spd2 > 0.45) {
           // near miss: the closer and faster, the bigger the bonus; chaining within 3s stacks a multiplier
           nmCombo = nmTimer > 0 ? nmCombo + 1 : 1; nmTimer = 3; nmCount++;
           var close = clamp(1 - (gap - 0.34) / 0.28, 0, 1);
           var pts = Math.round((100 + 300 * close) * spd2 * nmCombo / 10) * 10;
-          score += pts; nearMiss(pts, nmCombo);
+          earn(pts); nearMiss(Math.round(pts * DIFFS[runDf].mult), nmCombo);
           blip(1500, 0.09, "square", 0.06);
         } else blip(1100, 0.07, "square", 0.05);
       }
@@ -2722,15 +2726,15 @@ button.small.alt { padding: 6px 7px; }
           gateArmed[i] = false;
           cps++;
           var bonus = Math.round(Math.max(9, 18 - cps * (THEME.pace || 1)) * THEME.scale * DIFFS[runDf].bonus);
-          timeLeft += bonus; score += THEME.oval ? 400 : 1000;
+          timeLeft += bonus; earn(THEME.oval ? 400 : 1000);
           toast((THEME.oval ? "LAP " + cps + " DONE +" : "CHECKPOINT +") + bonus + "s");
           blip(660, 0.1, "square", 0.07); setTimeout(function () { blip(990, 0.18, "square", 0.07); }, 110);
         }
       }
       countMates();
       timeLeft -= dt; nmTimer = Math.max(0, nmTimer - dt);
-      score += speed * dt * 0.012;
-      while (score >= nextSec) { nextSec += 5000; timeLeft += 1; toast("+1s"); }
+      earn(speed * dt * 0.012);
+      while (basePts >= nextSec) { nextSec += 5000; timeLeft += 1; toast("+1s"); }
       if (timeLeft <= 0) { timeLeft = 0; state = "over"; overT = 0; toast("TIME UP"); blip(220, 0.5, "sawtooth", 0.1); finishRun(); }
     } else if (state === "over") {
       overT += dt;
