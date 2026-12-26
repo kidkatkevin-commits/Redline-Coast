@@ -84,44 +84,6 @@ test("nitro drains at a rate that makes a full tank last about four and a half s
   assert.deepEqual(errors, []);
 });
 
-test("the music is quiet at a standstill, brings in distorted guitars at speed, and calms down after stopping", async (t) => {
-  const { page, errors } = await openGame(t, { tk: 0, tf: 0, sd: 0 });
-  // Run the audio clock on simulated time, and count the notes that are played into a distorted amp (a WaveShaper).
-  await page.evaluate(() => {
-    const outs = new Map(), connect = AudioNode.prototype.connect, start = AudioBufferSourceNode.prototype.start;
-    const distorted = (n) => n instanceof WaveShaperNode || (outs.get(n) || []).some(distorted);
-    window.guitarNotes = 0;
-    AudioNode.prototype.connect = function (to) {
-      if (this instanceof AudioBufferSourceNode || this instanceof GainNode || this instanceof BiquadFilterNode) {
-        // the echo feeds back into itself, so stop following at delays
-        if (to instanceof AudioNode && !(to instanceof DelayNode)) outs.set(this, (outs.get(this) || []).concat(to));
-      }
-      return connect.apply(this, arguments);
-    };
-    AudioBufferSourceNode.prototype.start = function () { if (distorted(this)) window.guitarNotes++; return start.apply(this, arguments); };
-    const t0 = performance.now();
-    Object.defineProperty(BaseAudioContext.prototype, "currentTime", { get: () => (performance.now() - t0) / 1000 });
-    Object.defineProperty(BaseAudioContext.prototype, "state", { get: () => "running" });
-  });
-  const notesDuring = async (ms) => {
-    const before = await page.evaluate(() => window.guitarNotes);
-    await page.clock.runFor(ms);
-    return await page.evaluate(() => window.guitarNotes) - before;
-  };
-  await page.click("#go");
-  await page.click("#go");
-  assert.equal(await notesDuring(COUNTDOWN_MS + 2000), 0, "no distorted guitar while the car stands still");
-  await page.keyboard.down("ArrowUp");
-  let top = 0, loud = 0;
-  for (let i = 0; i < 40 && !loud; i++) { loud = await notesDuring(500); top = Math.max(top, await hudNumber(page, "kmh")); }
-  assert.ok(loud > 0, `the guitars should come in with speed (reached ${top} km/h)`);
-  await page.keyboard.up("ArrowUp");
-  await page.keyboard.down("ArrowDown");
-  await page.clock.runFor(4000);
-  assert.equal(await notesDuring(2000), 0, "the guitars should leave once the car has stopped");
-  assert.deepEqual(errors, []);
-});
-
 /* ---------- two-player lobby ---------- */
 // The player stays parked, so the player's car only ever changes lane when the friend bumps it.
 async function joinFriend(t, role) {
@@ -630,3 +592,89 @@ for (const [name, viewport] of [["upright", { width: 360, height: 740 }], ["side
     }
   });
 }
+
+test("holding the gas into the trees crashes once per tree, instead of over and over", async (t) => {
+  const page = await openInside(t);
+  // The set track, so that the trees are always in the same places.
+  const crashes = await page.evaluate(() => window.inGame(`(function () {
+    cfg.tk = 0; cfg.ly = 1; cfg.tf = 0; beginRace(null); state = "race";
+    var count = 0, realCrash = crash;
+    crash = function (power, soft) { count++; realCrash(power, soft); };
+    keys = { ArrowUp: true, ArrowRight: true };
+    for (var i = 0; i < 12 * 60; i++) { timeLeft = 40; update(1 / 60); }
+    return count;
+  })()`));
+  assert.ok(crashes >= 1, "the car should have hit a tree");
+  assert.ok(crashes <= 8, `${crashes} crashes in 12 seconds`); // it was over 300 when each frame against a tree counted
+});
+
+test("a tree crash at top speed empties the music, and it builds again", async (t) => {
+  const page = await openInside(t);
+  const r = await page.evaluate(() => window.inGame(`(function () {
+    cfg.tk = 0; cfg.ly = 1; cfg.tf = 0; beginRace(null); state = "race";
+    initAudio();
+    var clockT = 0, dt = 1 / 60, crashes = 0, realCrash = crash;
+    crash = function (power, soft) { crashes++; realCrash(power, soft); };
+    Object.defineProperty(ac, "currentTime", { get: function () { return clockT; } });
+    function run(seconds, each) { for (var s = 0; s < seconds; s += dt) { if (each) each(); update(dt); clockT += dt; updateHeat(); } }
+    keys.up = keys.ArrowUp = true;
+    var full = 0, low = 1, again = 0;
+    run(15, function () { speed = maxSpeed; playerX = 0; timeLeft = 40; });
+    full = heat;
+    var tree = segments.findIndex(function (s, i) { return i > 50 && s.props.some(function (p) { return p.solid && Math.abs(p.o) > 1.2; }); });
+    playerX = segments[tree].props.filter(function (p) { return p.solid && Math.abs(p.o) > 1.2; })[0].o;
+    position = wrapPos((tree - 1) * segL - playerZ, trackLength); speed = maxSpeed;
+    run(1, function () { low = Math.min(low, heat); });
+    var hits = crashes;
+    run(1.5, function () { playerX = 0; low = Math.min(low, heat); });
+    run(12, function () { speed = maxSpeed; playerX = 0; timeLeft = 40; });
+    again = heat;
+    return { full: full, hits: hits, low: low, again: again, chug: CHUG_AT };
+  })()`));
+  assert.equal(r.full, 1, "top speed should reach full guitar");
+  assert.equal(r.hits, 1, "the tree should count once");
+  assert.ok(r.low < r.chug, `the guitars should drop out (lowest level ${r.low})`);
+  assert.equal(r.again, 1, "the guitars should come back");
+});
+
+test("the music is quiet at a standstill, brings in distorted guitars at speed, and calms down after stopping", async (t) => {
+  const page = await openInside(t), errors = [];
+  page.on("pageerror", (e) => errors.push(e.stack || String(e)));
+  await page.clock.install();
+  await page.reload();
+  await page.clock.runFor(1000);
+  // Run the audio clock on simulated time, and count the notes that are played into a distorted amp (a WaveShaper).
+  await page.evaluate(() => {
+    const outs = new Map(), connect = AudioNode.prototype.connect, start = AudioBufferSourceNode.prototype.start;
+    const distorted = (n) => n instanceof WaveShaperNode || (outs.get(n) || []).some(distorted);
+    window.guitarNotes = 0;
+    AudioNode.prototype.connect = function (to) {
+      if (this instanceof AudioBufferSourceNode || this instanceof GainNode || this instanceof BiquadFilterNode) {
+        // the echo feeds back into itself, so stop following at delays
+        if (to instanceof AudioNode && !(to instanceof DelayNode)) outs.set(this, (outs.get(this) || []).concat(to));
+      }
+      return connect.apply(this, arguments);
+    };
+    AudioBufferSourceNode.prototype.start = function () { if (distorted(this)) window.guitarNotes++; return start.apply(this, arguments); };
+    const t0 = performance.now();
+    Object.defineProperty(BaseAudioContext.prototype, "currentTime", { get: () => (performance.now() - t0) / 1000 });
+    Object.defineProperty(BaseAudioContext.prototype, "state", { get: () => "running" });
+  });
+  const notesDuring = async (ms) => {
+    const before = await page.evaluate(() => window.guitarNotes);
+    await page.clock.runFor(ms);
+    return await page.evaluate(() => window.guitarNotes) - before;
+  };
+  await page.evaluate(() => window.inGame("cfg.tk = 0; cfg.ly = 1; cfg.tf = 0; cfg.sd = 0; initAudio(); beginRace(null)"));
+  await page.evaluate(() => window.inGame("setInterval(function () { playerX = 0; }, 10)")); // stay in the middle of the road
+  assert.equal(await notesDuring(COUNTDOWN_MS + 2000), 0, "no distorted guitar while the car stands still");
+  await page.keyboard.down("ArrowUp");
+  let top = 0, loud = 0;
+  for (let i = 0; i < 40 && !loud; i++) { loud = await notesDuring(500); top = Math.max(top, await hudNumber(page, "kmh")); }
+  assert.ok(loud > 0, `the guitars should come in with speed (reached ${top} km/h)`);
+  await page.keyboard.up("ArrowUp");
+  await page.keyboard.down("ArrowDown");
+  await page.clock.runFor(4000);
+  assert.equal(await notesDuring(2000), 0, "the guitars should leave once the car has stopped");
+  assert.deepEqual(errors, []);
+});
