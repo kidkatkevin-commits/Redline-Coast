@@ -352,6 +352,31 @@ test("offensive driver names are refused", async (t) => {
 const savedXp = (page) => page.evaluate(() => Number(localStorage.getItem("redline-xp")));
 
 // Drives until the clock runs out and returns the final score.
+// Sideways movement per unit of road does not depend on speed, so it shows how sharp the steering itself is.
+test("nitro makes the steering about 30% sharper", async (t) => {
+  const { page, errors } = await joinFriend(t, "host");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  const player = () => page.evaluate(() => ({ x: window.friend.player.x, z: window.friend.player.z }));
+  const sharpness = async (key) => {
+    await page.keyboard.down(key);
+    await page.clock.runFor(150);
+    const a = await player();
+    await page.clock.runFor(500);
+    const b = await player();
+    await page.keyboard.up(key);
+    return Math.abs(b.x - a.x) / (b.z - a.z);
+  };
+  await page.keyboard.down("ArrowUp");
+  await page.clock.runFor(1000);
+  const normal = await sharpness("ArrowRight");
+  await page.keyboard.down("Space");
+  await page.clock.runFor(500);
+  const nitro = await sharpness("ArrowLeft");
+  assert.ok(nitro / normal > 1.2 && nitro / normal < 1.4, `steering on nitro was ${nitro / normal} times as sharp`);
+  assert.deepEqual(errors, []);
+});
+
 async function finishRace(page) {
   await page.keyboard.down("ArrowUp");
   for (let i = 0; i < 40 && !(await page.isVisible("#res")); i++) await page.clock.runFor(5000);
@@ -497,14 +522,20 @@ test("an upright phone gets an unstretched picture, and a thumb can slide betwee
   assert.equal(await on(), "");
 });
 
-test("every speed bump and pothole in The Hood can be felt", async (t) => {
-  const page = await browser.newPage();
+// Opens the game with window.inGame(code), which lets a test reach the game's own variables.
+async function openInside(t, options) {
+  const page = await browser.newPage(options);
   t.after(() => page.close());
-  const html = fs.readFileSync(GAME, "utf8"), end = html.lastIndexOf("})();"); // let the test reach the game's own variables
+  const html = fs.readFileSync(GAME, "utf8"), end = html.lastIndexOf("})();");
   await page.route("**/*", (route) => route.request().url() === URL
     ? route.fulfill({ contentType: "text/html", body: html.slice(0, end) + "window.inGame = function (code) { return eval(code); };" + html.slice(end) })
     : route.fulfill({ status: 204 }));
   await page.goto(URL);
+  return page;
+}
+
+test("every speed bump and pothole in The Hood can be felt", async (t) => {
+  const page = await openInside(t);
   const [felt, total] = await page.evaluate(() => window.inGame(`(function () {
     cfg.tk = TRACKS.findIndex(function (t) { return t.scenery === "hood"; }); cfg.tf = 0; beginRace(null); state = "race";
     var felt = 0, all = segments.filter(function (s) { return s.bumps; });
@@ -517,4 +548,133 @@ test("every speed bump and pothole in The Hood can be felt", async (t) => {
   })()`));
   assert.ok(total > 0);
   assert.equal(felt, total);
+});
+
+/* ---------- turn GPS ---------- */
+test("the GPS points the right way and counts down correctly on every track", async (t) => {
+  const page = await openInside(t);
+  const report = await page.evaluate(() => window.inGame(`TRACKS.flatMap(function (track, tk) {
+    return [0, 1].map(function (ly) {
+      cfg.tk = tk; cfg.ly = ly; cfg.tf = 0; beginRace(null); state = "race";
+      var bad = [], seen = 0, was = null, due = 0, clockT = 0, dt = 1 / 60, promised = 0;
+      speed = maxSpeed; position = 0;
+      for (var d = 0; d < trackLength * 1.2; d += speed * dt) {
+        updateHud();
+        var text = $("gtime").textContent, dir = $("garrow").classList.contains("left") ? -1 : 1, then = $("gthen").classList.contains("left") ? -1 : 1;
+        if (text === "NOW") {
+          var curve = findSeg(position + playerZ).curve;
+          if (curve * dir <= 0) bad.push("wrong way at " + d);
+          if (was !== "NOW") { seen++; if (due && Math.abs(clockT - due) > 0.1) bad.push("off by " + (clockT - due)); if (promised && promised !== dir) bad.push("THEN was wrong"); }
+          due = 0; promised = then;
+        } else if (!due) due = clockT + parseFloat(text);
+        was = text; clockT += dt; position = wrapPos(position + speed * dt, trackLength);
+      }
+      return { name: track.name + " " + LAYOUTS[ly], seen: seen, turns: turns.length, bad: bad };
+    });
+  })`));
+  assert.equal(report.length, 30);
+  for (const r of report) {
+    assert.deepEqual(r.bad, [], r.name);
+    assert.ok(r.seen >= r.turns, `${r.name}: ${r.seen} of ${r.turns} turns announced`);
+  }
+});
+
+for (const [name, viewport] of [["upright", { width: 360, height: 740 }], ["sideways", { width: 740, height: 360 }]]) {
+  test(`the GPS shows only while racing and covers nothing on ${name} phones`, async (t) => {
+    const page = await openInside(t, { viewport, hasTouch: true, isMobile: true });
+    await page.waitForSelector("#go");
+    assert.ok(await page.isHidden("#gps"), "the menu should not show it");
+    await page.evaluate(() => window.inGame('beginRace(null); state = "race"; updateHud();'));
+    const gps = await page.locator("#gps").boundingBox();
+    for (const id of ["snd", "quit", "time", "score", "cp"]) {
+      const b = await page.locator("#" + id).boundingBox();
+      assert.ok(gps.x + gps.width <= b.x || b.x + b.width <= gps.x || gps.y + gps.height <= b.y, `it overlaps #${id}`);
+    }
+  });
+}
+
+test("holding the gas into the trees crashes once per tree, instead of over and over", async (t) => {
+  const page = await openInside(t);
+  // The set track, so that the trees are always in the same places.
+  const crashes = await page.evaluate(() => window.inGame(`(function () {
+    cfg.tk = 0; cfg.ly = 1; cfg.tf = 0; beginRace(null); state = "race";
+    var count = 0, realCrash = crash;
+    crash = function (power, soft) { count++; realCrash(power, soft); };
+    keys = { ArrowUp: true, ArrowRight: true };
+    for (var i = 0; i < 12 * 60; i++) { timeLeft = 40; update(1 / 60); }
+    return count;
+  })()`));
+  assert.ok(crashes >= 1, "the car should have hit a tree");
+  assert.ok(crashes <= 8, `${crashes} crashes in 12 seconds`); // it was over 300 when each frame against a tree counted
+});
+
+test("a tree crash at top speed empties the music, and it builds again", async (t) => {
+  const page = await openInside(t);
+  const r = await page.evaluate(() => window.inGame(`(function () {
+    cfg.tk = 0; cfg.ly = 1; cfg.tf = 0; beginRace(null); state = "race";
+    initAudio();
+    var clockT = 0, dt = 1 / 60, crashes = 0, realCrash = crash;
+    crash = function (power, soft) { crashes++; realCrash(power, soft); };
+    Object.defineProperty(ac, "currentTime", { get: function () { return clockT; } });
+    function run(seconds, each) { for (var s = 0; s < seconds; s += dt) { if (each) each(); update(dt); clockT += dt; updateHeat(); } }
+    keys.up = keys.ArrowUp = true;
+    var full = 0, low = 1, again = 0;
+    run(15, function () { speed = maxSpeed; playerX = 0; timeLeft = 40; });
+    full = heat;
+    var tree = segments.findIndex(function (s, i) { return i > 50 && s.props.some(function (p) { return p.solid && Math.abs(p.o) > 1.2; }); });
+    playerX = segments[tree].props.filter(function (p) { return p.solid && Math.abs(p.o) > 1.2; })[0].o;
+    position = wrapPos((tree - 1) * segL - playerZ, trackLength); speed = maxSpeed;
+    run(1, function () { low = Math.min(low, heat); });
+    var hits = crashes;
+    run(1.5, function () { playerX = 0; low = Math.min(low, heat); });
+    run(12, function () { speed = maxSpeed; playerX = 0; timeLeft = 40; });
+    again = heat;
+    return { full: full, hits: hits, low: low, again: again, chug: CHUG_AT };
+  })()`));
+  assert.equal(r.full, 1, "top speed should reach full guitar");
+  assert.equal(r.hits, 1, "the tree should count once");
+  assert.ok(r.low < r.chug, `the guitars should drop out (lowest level ${r.low})`);
+  assert.equal(r.again, 1, "the guitars should come back");
+});
+
+test("the music is quiet at a standstill, brings in distorted guitars at speed, and calms down after stopping", async (t) => {
+  const page = await openInside(t), errors = [];
+  page.on("pageerror", (e) => errors.push(e.stack || String(e)));
+  await page.clock.install();
+  await page.reload();
+  await page.clock.runFor(1000);
+  // Run the audio clock on simulated time, and count the notes that are played into a distorted amp (a WaveShaper).
+  await page.evaluate(() => {
+    const outs = new Map(), connect = AudioNode.prototype.connect, start = AudioBufferSourceNode.prototype.start;
+    const distorted = (n) => n instanceof WaveShaperNode || (outs.get(n) || []).some(distorted);
+    window.guitarNotes = 0;
+    AudioNode.prototype.connect = function (to) {
+      if (this instanceof AudioBufferSourceNode || this instanceof GainNode || this instanceof BiquadFilterNode) {
+        // the echo feeds back into itself, so stop following at delays
+        if (to instanceof AudioNode && !(to instanceof DelayNode)) outs.set(this, (outs.get(this) || []).concat(to));
+      }
+      return connect.apply(this, arguments);
+    };
+    AudioBufferSourceNode.prototype.start = function () { if (distorted(this)) window.guitarNotes++; return start.apply(this, arguments); };
+    const t0 = performance.now();
+    Object.defineProperty(BaseAudioContext.prototype, "currentTime", { get: () => (performance.now() - t0) / 1000 });
+    Object.defineProperty(BaseAudioContext.prototype, "state", { get: () => "running" });
+  });
+  const notesDuring = async (ms) => {
+    const before = await page.evaluate(() => window.guitarNotes);
+    await page.clock.runFor(ms);
+    return await page.evaluate(() => window.guitarNotes) - before;
+  };
+  await page.evaluate(() => window.inGame("cfg.tk = 0; cfg.ly = 1; cfg.tf = 0; cfg.sd = 0; initAudio(); beginRace(null)"));
+  await page.evaluate(() => window.inGame("setInterval(function () { playerX = 0; }, 10)")); // stay in the middle of the road
+  assert.equal(await notesDuring(COUNTDOWN_MS + 2000), 0, "no distorted guitar while the car stands still");
+  await page.keyboard.down("ArrowUp");
+  let top = 0, loud = 0;
+  for (let i = 0; i < 40 && !loud; i++) { loud = await notesDuring(500); top = Math.max(top, await hudNumber(page, "kmh")); }
+  assert.ok(loud > 0, `the guitars should come in with speed (reached ${top} km/h)`);
+  await page.keyboard.up("ArrowUp");
+  await page.keyboard.down("ArrowDown");
+  await page.clock.runFor(4000);
+  assert.equal(await notesDuring(2000), 0, "the guitars should leave once the car has stopped");
+  assert.deepEqual(errors, []);
 });
