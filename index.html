@@ -2566,7 +2566,9 @@ button.small.alt { padding: 6px 7px; }
 
     var oldP = position;
     position = wrapPos(position + dt * speed, trackLength);
-    var dx = dt * 2 * sp * steerAmt / (THEME.width || 1), side = (right ? dx : 0) - (left ? dx : 0);
+    // Nitro sharpens the steering by up to 30%. It stays until the extra speed is gone, so letting go mid-corner doesn't throw you wide.
+    var grip = 1 + 0.3 * Math.max(boost, clamp((sp - 1) / 0.25, 0, 1));
+    var dx = dt * 2 * sp * steerAmt / (THEME.width || 1), side = ((right ? dx : 0) - (left ? dx : 0)) * grip;
     side -= dx * sp * playerSeg.curve * centrifugal * (THEME.slide || 1) * DIFFS[runDf].pull;
     if (playerSeg.wind) side += dt * WIND * playerSeg.wind * Math.min(1, sp) * DIFFS[runDf].pull;
     if (THEME.slick && dt > 0) { slideV += (side / dt - slideV) * Math.min(1, dt * THEME.slick); side = slideV * dt; } // the car answers late and keeps sliding
