@@ -352,6 +352,31 @@ test("offensive driver names are refused", async (t) => {
 const savedXp = (page) => page.evaluate(() => Number(localStorage.getItem("redline-xp")));
 
 // Drives until the clock runs out and returns the final score.
+// Sideways movement per unit of road does not depend on speed, so it shows how sharp the steering itself is.
+test("nitro makes the steering about 30% sharper", async (t) => {
+  const { page, errors } = await joinFriend(t, "host");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  const player = () => page.evaluate(() => ({ x: window.friend.player.x, z: window.friend.player.z }));
+  const sharpness = async (key) => {
+    await page.keyboard.down(key);
+    await page.clock.runFor(150);
+    const a = await player();
+    await page.clock.runFor(500);
+    const b = await player();
+    await page.keyboard.up(key);
+    return Math.abs(b.x - a.x) / (b.z - a.z);
+  };
+  await page.keyboard.down("ArrowUp");
+  await page.clock.runFor(1000);
+  const normal = await sharpness("ArrowRight");
+  await page.keyboard.down("Space");
+  await page.clock.runFor(500);
+  const nitro = await sharpness("ArrowLeft");
+  assert.ok(nitro / normal > 1.2 && nitro / normal < 1.4, `steering on nitro was ${nitro / normal} times as sharp`);
+  assert.deepEqual(errors, []);
+});
+
 async function finishRace(page) {
   await page.keyboard.down("ArrowUp");
   for (let i = 0; i < 40 && !(await page.isVisible("#res")); i++) await page.clock.runFor(5000);
