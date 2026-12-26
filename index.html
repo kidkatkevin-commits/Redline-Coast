@@ -185,6 +185,18 @@ button.small.alt { padding: 6px 7px; }
 .paused #peek, .paused #lbbtn { display: none; }
 #overlay.peeked { opacity: 0; pointer-events: none; }
 
+/* Turn GPS: sits in the strip between the corner buttons, which every screen size leaves empty. */
+#gps { position: absolute; top: max(10px, env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); box-sizing: border-box; height: 34px; padding: 0 10px 4px; display: flex; align-items: center; gap: 8px; pointer-events: none; overflow: hidden; background: var(--panel); border: 2px solid var(--ink); box-shadow: 3px 3px 0 #000; color: var(--ink); }
+#gps svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--cyan); stroke-width: 4; }
+#gps svg.left { transform: scaleX(-1); }
+#gps b { min-width: 2.6em; text-align: center; font-family: var(--num); font-style: italic; font-weight: 700; font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; }
+#gps span { font-size: 8px; color: var(--amber); }
+#gps #gthen { width: 16px; height: 16px; stroke: var(--amber); }
+#gps i { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; background: var(--cyan); transform-origin: left center; }
+#gps.now { background: var(--hot); }
+#gps.now svg { stroke: var(--ink); }
+#gps.now span { color: var(--ink); }
+
 #touch { position: absolute; left: 0; right: 0; bottom: 0; display: none; justify-content: space-between; align-items: flex-end; padding: 0 max(12px, env(safe-area-inset-right, 0px)) max(14px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); pointer-events: none; }
 #touch .grp { display: flex; gap: 10px; pointer-events: auto; }
 #touch .tb { width: clamp(64px, 17vw, 96px); height: clamp(64px, 17vw, 96px); padding: 0; display: grid; place-items: center; font-size: 22px; color: var(--ink); background: var(--panel); border: 3px solid var(--ink); box-shadow: 4px 4px 0 #000; touch-action: none; }
@@ -213,6 +225,7 @@ button.small.alt { padding: 6px 7px; }
   #snd, #peek, #lbbtn, #quit { width: 40px; height: 40px; }
   #lbbtn { right: calc(max(14px, env(safe-area-inset-right, 0px)) + 48px); }
   .hud-top { padding-top: 48px; }
+  #gps { height: 40px; }
 }
 @media (pointer: coarse) and (max-width: 560px) { .card:has(.lvl), .card:has(.gwrap) { padding-top: 40px; } } /* clear of the corner buttons */
 @keyframes blink { 50% { opacity: 0.25; } }
@@ -233,6 +246,10 @@ button.small.alt { padding: 6px 7px; }
       <div class="speed"><span class="val" id="kmh">0</span><span class="unit">KM/H</span></div>
       <div class="nitro"><span class="lbl">NITRO</span><div class="bar" id="nbox"><i id="nbar"></i></div></div>
     </div>
+  </div>
+  <div id="gps" aria-hidden="true" hidden>
+    <svg id="garrow" viewBox="0 0 24 24"><path d="M5 23V10H20M14 3l7 7-7 7"/></svg><b id="gtime"></b>
+    <span>THEN</span><svg id="gthen" viewBox="0 0 24 24"><path d="M5 23V10H20M14 3l7 7-7 7"/></svg><i id="gbar"></i>
   </div>
   <button id="snd" type="button" aria-label="Mute or unmute" title="Mute / unmute">&#9835;</button>
   <div id="msg" aria-live="polite"></div>
@@ -418,7 +435,7 @@ button.small.alt { padding: 6px 7px; }
   };
 
   /* ---------- track ---------- */
-  var segments = [], trackLength = 0, gates = [], worldSeed = 0; // worldSeed: the race seed this road was built from
+  var segments = [], trackLength = 0, gates = [], turns = [], worldSeed = 0; // worldSeed: the race seed this road was built from
   function lastY() { return segments.length ? segments[segments.length - 1].p2.world.y : 0; }
   function addSegment(curve, y) {
     var n = segments.length;
@@ -475,13 +492,15 @@ button.small.alt { padding: 6px 7px; }
     return [base[0]].concat(plan); // always open on the track's starting straight
   }
   function buildTrack() {
-    segments = []; worldSeed = cfg.ls;
+    segments = []; turns = []; worldSeed = cfg.ls;
     var rand = seedRng(cfg.ly ? 0 : cfg.ls, 307); // scenery is solid, so a lobby has to agree on it too
     for (var pass = 0; pass < (THEME.oval ? 1 : 2); pass++) {
       // each entry is [length, curve, hill]; the set track is the plan as written, then mirrored
       var plan = cfg.ly ? THEME.plan.map(function (q) { return [q[0], pass ? -q[1] : q[1], q[2]]; }) : THEME.oval ? ovalPlan(cfg.ls) : makePlan(THEME.plan, cfg.ls, pass);
       for (var i = 0; i < plan.length; i++) {
-        var p = plan[i];
+        var p = plan[i], from = segments.length;
+        // A bend eases in, so it counts as started a third of the way in, and as done once the road begins to straighten.
+        if (p[1]) turns.push({ at: (from + p[0] / 3) * segL, end: (from + p[0] * 2) * segL, dir: p[1] < 0 ? -1 : 1 });
         addRoad(p[0], p[0], p[0], p[1], p[2]);
       }
     }
@@ -981,7 +1000,34 @@ button.small.alt { padding: 6px 7px; }
     void msgEl.offsetWidth; msgEl.className = "show";
   }
   function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } }
+  /* ---------- turn GPS ---------- */
+  // The bend you are in or coming up to, how far off it is (0 or less once you are in it), and the way the one after goes.
+  function nextTurn() {
+    if (!turns.length) return null;
+    var z = wrapPos(position + playerZ, trackLength), i = 0;
+    while (i < turns.length && turns[i].end <= z) i++;
+    var t = turns[i % turns.length];
+    return { dir: t.dir, dist: t.at + (i === turns.length ? trackLength : 0) - z, then: turns[(i + 1) % turns.length].dir };
+  }
+  // Seconds to cover a distance on full throttle, so the countdown also makes sense from a standing start.
+  function timeTo(dist) {
+    var top = Math.max(speed, maxSpeed), up = (top - speed) / accel, upDist = (speed + top) / 2 * up;
+    return dist < upDist ? (Math.sqrt(speed * speed + 2 * accel * dist) - speed) / accel : up + (dist - upDist) / top;
+  }
+  var GPS_BAR = 3; // seconds on a full bar
+  function updateGps() {
+    var t = state === "race" || state === "count" || watched() ? nextTurn() : null, el = $("gps");
+    if (el.hidden !== !t) el.hidden = !t;
+    if (!t) return;
+    var now = t.dist <= 0, left = now ? 0 : timeTo(t.dist);
+    setText("gtime", now ? "NOW" : left.toFixed(1) + "s");
+    el.classList.toggle("now", now);
+    $("garrow").classList.toggle("left", t.dir < 0);
+    $("gthen").classList.toggle("left", t.then < 0);
+    $("gbar").style.transform = "scaleX(" + Math.min(1, left / GPS_BAR).toFixed(3) + ")";
+  }
   function updateHud() {
+    updateGps();
     var f = watched(), q = f && f.pr; // while you watch a friend, these are their numbers
     var t = Math.max(0, Math.ceil(q ? clamp(+q.tl || 0, 0, 999) : timeLeft));
     setText("time", String(t));
