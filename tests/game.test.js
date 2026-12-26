@@ -560,14 +560,20 @@ test("an upright phone gets an unstretched picture, and a thumb can slide betwee
   assert.equal(await on(), "");
 });
 
-test("every speed bump and pothole in The Hood can be felt", async (t) => {
-  const page = await browser.newPage();
+// Opens the game with window.inGame(code), which lets a test reach the game's own variables.
+async function openInside(t, options) {
+  const page = await browser.newPage(options);
   t.after(() => page.close());
-  const html = fs.readFileSync(GAME, "utf8"), end = html.lastIndexOf("})();"); // let the test reach the game's own variables
+  const html = fs.readFileSync(GAME, "utf8"), end = html.lastIndexOf("})();");
   await page.route("**/*", (route) => route.request().url() === URL
     ? route.fulfill({ contentType: "text/html", body: html.slice(0, end) + "window.inGame = function (code) { return eval(code); };" + html.slice(end) })
     : route.fulfill({ status: 204 }));
   await page.goto(URL);
+  return page;
+}
+
+test("every speed bump and pothole in The Hood can be felt", async (t) => {
+  const page = await openInside(t);
   const [felt, total] = await page.evaluate(() => window.inGame(`(function () {
     cfg.tk = TRACKS.findIndex(function (t) { return t.scenery === "hood"; }); cfg.tf = 0; beginRace(null); state = "race";
     var felt = 0, all = segments.filter(function (s) { return s.bumps; });
@@ -581,3 +587,46 @@ test("every speed bump and pothole in The Hood can be felt", async (t) => {
   assert.ok(total > 0);
   assert.equal(felt, total);
 });
+
+/* ---------- turn GPS ---------- */
+test("the GPS points the right way and counts down correctly on every track", async (t) => {
+  const page = await openInside(t);
+  const report = await page.evaluate(() => window.inGame(`TRACKS.flatMap(function (track, tk) {
+    return [0, 1].map(function (ly) {
+      cfg.tk = tk; cfg.ly = ly; cfg.tf = 0; beginRace(null); state = "race";
+      var bad = [], seen = 0, was = null, due = 0, clockT = 0, dt = 1 / 60, promised = 0;
+      speed = maxSpeed; position = 0;
+      for (var d = 0; d < trackLength * 1.2; d += speed * dt) {
+        updateHud();
+        var text = $("gtime").textContent, dir = $("garrow").classList.contains("left") ? -1 : 1, then = $("gthen").classList.contains("left") ? -1 : 1;
+        if (text === "NOW") {
+          var curve = findSeg(position + playerZ).curve;
+          if (curve * dir <= 0) bad.push("wrong way at " + d);
+          if (was !== "NOW") { seen++; if (due && Math.abs(clockT - due) > 0.1) bad.push("off by " + (clockT - due)); if (promised && promised !== dir) bad.push("THEN was wrong"); }
+          due = 0; promised = then;
+        } else if (!due) due = clockT + parseFloat(text);
+        was = text; clockT += dt; position = wrapPos(position + speed * dt, trackLength);
+      }
+      return { name: track.name + " " + LAYOUTS[ly], seen: seen, turns: turns.length, bad: bad };
+    });
+  })`));
+  assert.equal(report.length, 30);
+  for (const r of report) {
+    assert.deepEqual(r.bad, [], r.name);
+    assert.ok(r.seen >= r.turns, `${r.name}: ${r.seen} of ${r.turns} turns announced`);
+  }
+});
+
+for (const [name, viewport] of [["upright", { width: 360, height: 740 }], ["sideways", { width: 740, height: 360 }]]) {
+  test(`the GPS shows only while racing and covers nothing on ${name} phones`, async (t) => {
+    const page = await openInside(t, { viewport, hasTouch: true, isMobile: true });
+    await page.waitForSelector("#go");
+    assert.ok(await page.isHidden("#gps"), "the menu should not show it");
+    await page.evaluate(() => window.inGame('beginRace(null); state = "race"; updateHud();'));
+    const gps = await page.locator("#gps").boundingBox();
+    for (const id of ["snd", "quit", "time", "score", "cp"]) {
+      const b = await page.locator("#" + id).boundingBox();
+      assert.ok(gps.x + gps.width <= b.x || b.x + b.width <= gps.x || gps.y + gps.height <= b.y, `it overlaps #${id}`);
+    }
+  });
+}
