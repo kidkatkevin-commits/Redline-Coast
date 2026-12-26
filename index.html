@@ -857,7 +857,7 @@ button.small.alt { padding: 6px 7px; }
     } catch (e) {}
   }
 
-  /* ---------- music (generated live, one style per track) ---------- */
+  /* ---------- music (generated live, one style per track; it builds with your speed) ---------- */
   var musicG = null, musicDly = null, noiseBuf = null, mus = null, musTimer = null;
   var MSC = { min: [0, 2, 3, 5, 7, 8, 10], phr: [0, 1, 3, 5, 7, 8, 10], maj: [0, 2, 4, 5, 7, 9, 11], pmin: [0, 3, 5, 7, 10], pmaj: [0, 2, 4, 7, 9] };
   var m7 = [0, 3, 7, 10], M7 = [0, 4, 7, 11], D7 = [0, 4, 7, 10];
@@ -889,7 +889,137 @@ button.small.alt { padding: 6px 7px; }
     musicDly.connect(dl); dl.connect(fb); fb.connect(musicDly); dl.connect(musicG);
     noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate);
     var d = noiseBuf.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    setupGuitar();
   }
+
+  /* The music builds with speed. "heat" runs from 0 (quiet: pads and a clean guitar) to 1 (full band with distorted
+     guitars). It climbs slowly and drops quickly, so a crash empties the music and it has to build again. */
+  var HEAT_FROM = 0.25, HEAT_FULL = 0.95; // shares of the normal top speed (300 km/h): quiet up to 75 km/h, full at 285
+  var HEAT_UP = 0.13, HEAT_DOWN = 0.6; // most change per second
+  var CHUG_AT = 0.4, CHORDS_AT = 0.72, SOLO_AT = 0.95; // heat where each guitar part comes in
+  var heat = 0, heatT = 0, soloing = false, gtrPart = 0;
+  function ramp(from, to) { return clamp((heat - from) / (to - from), 0, 1); }
+  function updateHeat() {
+    var t = ac.currentTime, dt = Math.min(0.1, Math.max(0, t - heatT)); heatT = t;
+    var driving = !paused && (state === "race" || (state === "over" && !!watched()));
+    var want = driving ? clamp((speed / maxSpeed - HEAT_FROM) / (HEAT_FULL - HEAT_FROM), 0, 1) : 0;
+    heat += clamp(want - heat, -HEAT_DOWN * dt, HEAT_UP * dt);
+    soloing = driving && nitroOn;
+    // Closing the amp cuts off chords that are still ringing when you slow down.
+    gtr.out.gain.setTargetAtTime(0.32 * ramp(CHUG_AT - 0.12, CHORDS_AT + 0.1), t, 0.08);
+  }
+
+  /* ---------- guitar (plucked strings worked out here, so there are no recordings to license) ---------- */
+  var gtr = null;
+  // One plucked string: a burst of noise goes round a loop one wave long, and each pass softens it.
+  function pluck(midi, secs, ring, soft) {
+    var sr = ac.sampleRate, n = Math.round(sr / mf(midi)), len = Math.floor(sr * secs), i, sum = 0, peak = 0;
+    var buf = ac.createBuffer(1, len, sr), d = buf.getChannelData(0), keep = Math.pow(0.001, (n + soft) / (sr * ring));
+    var burst = [], low = 0, pick = Math.round(n * 0.18);
+    for (i = 0; i < n; i++) { low += (Math.random() * 2 - 1 - low) * 0.55; burst.push(low); sum += low; }
+    for (i = 0; i < n; i++) d[i] = burst[i] - burst[(i + n - pick) % n]; // where the pick hits the string
+    for (i = n; i < len; i++) d[i] = keep * ((1 - soft) * d[i - n] + soft * (i > n ? d[i - n - 1] : 0));
+    for (i = 0; i < len; i++) peak = Math.max(peak, Math.abs(d[i]));
+    for (i = 0; i < len; i++) d[i] *= Math.min(1, (len - i) / (sr * 0.03)) / peak;
+    return { buf: buf, freq: sr / (n + soft) };
+  }
+  function amp(drive, pan, vol) {
+    var inp = ac.createGain(), sh = ac.createWaveShaper(), curve = new Float32Array(1025), i, node = inp;
+    for (i = 0; i < 1025; i++) curve[i] = Math.tanh((i / 512 - 1) * drive + 0.15) - Math.tanh(0.15);
+    sh.curve = curve; sh.oversample = "2x"; inp.gain.value = 0.3;
+    function next(nd) { node.connect(nd); node = nd; }
+    function filt(type, f, q, gain) { var fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; if (gain) fl.gain.value = gain; next(fl); }
+    filt("highpass", 100, 0.7); next(sh);
+    // the speaker cabinet
+    filt("highpass", 90, 0.7); filt("peaking", 450, 0.8, -4); filt("peaking", 2300, 1, 5); filt("lowpass", 4600, 0.8); filt("lowpass", 5200, 0.6);
+    if (ac.createStereoPanner) { var p = ac.createStereoPanner(); p.pan.value = pan; next(p); }
+    var g = ac.createGain(); g.gain.value = vol; next(g); g.connect(gtr.out);
+    return { inp: inp, out: g };
+  }
+  function setupGuitar() {
+    gtr = { out: ac.createGain(), amps: [], open: [], mute: [], clean: [], lead: [] };
+    gtr.out.gain.value = 0; gtr.out.connect(musicG);
+    // Two takes of the rhythm part, one on each side, like a record.
+    [-0.7, 0.7].forEach(function (pan) {
+      gtr.amps.push(amp(14, pan, 0.3));
+      gtr.open.push([42, 48, 54, 60].map(function (m) { return pluck(m, 2.4, 6, 0.3); }));
+      gtr.mute.push([42, 48, 54].map(function (m) { return pluck(m, 0.3, 0.45, 0.5); }));
+    });
+    gtr.solo = amp(18, 0, 0.3);
+    var echo = ac.createGain(); echo.gain.value = 0.4; gtr.solo.out.connect(echo); echo.connect(musicDly);
+    gtr.lead = [66, 72, 78, 84].map(function (m) { return pluck(m, 2.2, 7, 0.12); });
+    gtr.cleanIn = ac.createGain(); gtr.cleanIn.connect(musicG);
+    var wet = ac.createGain(); wet.gain.value = 0.35; gtr.cleanIn.connect(wet); wet.connect(musicDly);
+    gtr.clean = [54, 60, 66, 72].map(function (m) { return pluck(m, 1.8, 2.6, 0.4); });
+  }
+  // Plays the nearest string in the set, sped up or slowed down to the exact note.
+  function mstring(set, t, m, dur, vol, dest, o) {
+    o = o || {};
+    var f = mf(m), s = set.reduce(function (a, b) { return Math.abs(Math.log(b.freq / f)) < Math.abs(Math.log(a.freq / f)) ? b : a; });
+    var src = ac.createBufferSource(), g = ac.createGain(), rate = f / s.freq * Math.pow(2, (o.cents || 0) / 1200);
+    src.buffer = s.buf; src.playbackRate.setValueAtTime(rate, t);
+    if (o.bend) { src.playbackRate.setValueAtTime(rate * 0.891, t); src.playbackRate.linearRampToValueAtTime(rate, t + 0.11); }
+    if (o.vib) {
+      var lfo = ac.createOscillator(), depth = ac.createGain();
+      lfo.frequency.value = 5.6; depth.gain.setValueAtTime(0, t + 0.15); depth.gain.linearRampToValueAtTime(rate * 0.011, t + 0.4);
+      lfo.connect(depth); depth.connect(src.playbackRate); lfo.start(t); lfo.stop(t + dur + 0.05);
+    }
+    g.gain.setValueAtTime(vol, t); g.gain.setValueAtTime(vol, t + dur); g.gain.linearRampToValueAtTime(0, t + dur + 0.03);
+    src.connect(g); g.connect(dest); src.start(t); src.stop(t + dur + 0.05);
+  }
+  function fold(m, lo) { while (m < lo) m += 12; while (m >= lo + 12) m -= 12; return m; }
+  // "X" is a ringing power chord, "m" a muted chug. Slower songs get busier picking.
+  var CHUG = { slow: "m.mmm.mmm.mmm.mm", fast: "m.m.m.m.m.m.m.m." };
+  var RIFFS = {
+    slow: ["X..mm.X.X..mm.mm", "X.mmX.mmX..X..mm", "X...m.mmX.X.m.mm"],
+    fast: ["X.m.m.X.m.m.X.X.", "X...X.m.X.m.X.m.", "X.m.X.m.m.X.X.m."]
+  };
+  function until(pat, i) { var n = 1; while (i + n < 16 && pat.charAt(i + n) === ".") n++; return n; }
+  function guitarStep(M, i, bar, r, t, sd) {
+    // Guitars come in on a bar line, or halfway through one, and leave as soon as you slow down.
+    var part = heat >= CHORDS_AT ? 2 : heat >= CHUG_AT ? 1 : 0;
+    if (part < gtrPart || (part > gtrPart && i % 8 === 0)) {
+      if (part === 2) mnoise(t, 1.6, "highpass", 5200, 0.1);
+      gtrPart = part;
+    }
+    if (!gtrPart) return;
+    var pace = M.bpm >= 114 ? "fast" : "slow", pat = gtrPart === 2 ? RIFFS[pace][mus.id % 3] : CHUG[pace], hit = pat.charAt(i);
+    if (hit !== ".") {
+      var root = fold(r, 40), open = hit === "X", dur = (open ? until(pat, i) : 0.9) * sd;
+      gtr.amps.forEach(function (a, side) {
+        (open ? [0, 7, 12] : [0, 7]).forEach(function (iv) {
+          mstring((open ? gtr.open : gtr.mute)[side], t + side * 0.009, root + iv, dur, open ? 0.8 : 1, a.inp, { cents: side ? 4 : -4 });
+        });
+      });
+    }
+    // The solo takes every other four bars at top speed, and all of them on nitro.
+    var row = mus.solo[bar % 8], nt = row[i];
+    if (nt && heat >= SOLO_AT && (soloing || bar % 8 >= 4)) mstring(gtr.lead, t, nt.m, nt.len * sd * 0.96, 1, gtr.solo.inp, { bend: nt.len >= 3, vib: nt.len >= 3 });
+  }
+  var SOLO_BARS = ["x..x..x.x.x.x...", "x.....x.x...x.x.", "x.x.x.x.x..x..x.", "x.......x.x.xxxx"];
+  // Eight bars that walk up and down the pentatonic scale and land on a note of the chord every half bar.
+  function writeSolo(M, rng) {
+    var major = M.sc === "maj" || M.sc === "pmaj", steps = major ? MSC.pmaj : MSC.pmin, notes = [], m, b, i, rows = [];
+    for (m = 66; m <= 86; m++) if (steps.indexOf((m - M.root + 120) % 12) >= 0) notes.push(m);
+    var at = Math.floor(notes.length / 2);
+    for (b = 0; b < 8; b++) {
+      var ch = M.prog[b % 4], pat = SOLO_BARS[[0, 1, 0, 2, 0, 1, 2, 3][b]], row = [];
+      for (i = 0; i < 16; i++) {
+        if (pat.charAt(i) !== "x") continue;
+        at += (rng() < 0.5 ? -1 : 1) * (rng() < 0.25 ? 2 : 1);
+        if (at < 0) at = 1; if (at >= notes.length) at = notes.length - 2;
+        m = notes[at];
+        if (i % 8 === 0) for (var off = 0; off < 7; off++) {
+          if (inChord(m + off, M.root + ch[0], ch[1])) { m += off; break; }
+          if (inChord(m - off, M.root + ch[0], ch[1])) { m -= off; break; }
+        }
+        row[i] = { m: m, len: until(pat, i) };
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
+  function inChord(m, root, tones) { return tones.indexOf((m - root + 120) % 12) >= 0; }
   function mtone(t, f, dur, w, vol, o) {
     o = o || {};
     var os = ac.createOscillator(), g = ac.createGain(), fl = ac.createBiquadFilter(), at = o.a || 0.005;
@@ -902,14 +1032,14 @@ button.small.alt { padding: 6px 7px; }
   }
   function mnoise(t, dur, type, freq, vol) {
     var n = ac.createBufferSource(), fl = ac.createBiquadFilter(), g = ac.createGain();
-    n.buffer = noiseBuf; fl.type = type; fl.frequency.value = freq;
+    n.buffer = noiseBuf; n.loop = true; fl.type = type; fl.frequency.value = freq;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     n.connect(fl); fl.connect(g); g.connect(musicG); n.start(t); n.stop(t + dur + 0.02);
   }
-  function mkick(t) {
+  function mkick(t, vol) {
     var os = ac.createOscillator(), g = ac.createGain();
     os.frequency.setValueAtTime(150, t); os.frequency.exponentialRampToValueAtTime(44, t + 0.12);
-    g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
     os.connect(g); g.connect(musicG); os.start(t); os.stop(t + 0.25);
   }
   function startMusic(tk) {
@@ -930,7 +1060,8 @@ button.small.alt { padding: 6px 7px; }
       }
       lead.push(row);
     }
-    mus = { id: tk, M: M, lead: lead, step: 0, next: ac.currentTime + 0.12 };
+    gtrPart = 0;
+    mus = { id: tk, M: M, lead: lead, solo: writeSolo(M, rng), step: 0, next: ac.currentTime + 0.12 };
     musTimer = setInterval(musicSched, 30);
   }
   function musicSched() {
@@ -946,21 +1077,30 @@ button.small.alt { padding: 6px 7px; }
   }
   function musicStep(M, i, bar, ch, t, sd) {
     var r = M.root + ch[0], tones = ch[1], k;
-    if (M.kick && M.kick.charAt(i) === "x") mkick(t);
-    if (M.snare && M.snare.charAt(i) === "x") { mnoise(t, 0.14, "bandpass", 1900, 0.22); mtone(t, 190, 0.08, "triangle", 0.12, { f: 800 }); }
-    if (M.hat && M.hat.charAt(i) === "x") mnoise(t, 0.04, "highpass", 7500, M.hv || 0.02);
+    var band = ramp(0.05, 0.4), full = ramp(CHUG_AT, 0.85), rock = heat >= CHORDS_AT; // band: drums and tune; full: guitars take over
+    var hit = function (pat, spare) { return (pat || (rock ? spare : "")).charAt(i) === "x"; };
+    if (band > 0) {
+      if (hit(M.kick, "")) mkick(t, 0.5 * band + 0.08 * full);
+      if (hit(M.snare, "........x.......")) { mnoise(t, 0.14, "bandpass", 1900, 0.22 * band + 0.12 * full); mtone(t, 190, 0.08, "triangle", 0.12 * band, { f: 800 }); }
+      if (hit(M.hat, "x.x.x.x.x.x.x.x.")) mnoise(t, 0.04, "highpass", 7500, (M.hv || 0.02) * band * (1 + full));
+    }
     var bc = M.bass.charAt(i);
-    if (bc !== ".") { var bm = r - 24 + (bc === "o" ? 12 : bc === "5" ? 7 : 0); mtone(t, mf(bm), sd * 1.8, M.bw, 0.17, { f: M.bf || 520, f2: 140, a: 0.004 }); }
-    if (M.stab && M.stab.charAt(i) === "x") for (k = 0; k < 3; k++) mtone(t, mf(r + 12 + tones[k]), sd * 1.4, "square", 0.03, { f: 1800 });
+    if (bc !== "." && (band > 0 || i % 8 === 0)) { var bm = r - 24 + (bc === "o" ? 12 : bc === "5" ? 7 : 0); mtone(t, mf(bm), sd * 1.8, M.bw, 0.1 + 0.07 * band, { f: (M.bf || 520) * (0.6 + 0.4 * band), f2: 140, a: 0.004 }); }
+    if (band > 0 && M.stab && M.stab.charAt(i) === "x") for (k = 0; k < 3; k++) mtone(t, mf(r + 12 + tones[k]), sd * 1.4, "square", 0.03 * band * (1 - 0.6 * full), { f: 1800 });
     var A = M.arp, ai = A.pat[i];
-    if (ai >= 0) mtone(t, mf(r + A.o + 12 + tones[ai % 4] + (ai >= 4 ? 12 : 0)), (A.len || 0.14) + sd * 0.3, A.w, A.v, { f: A.f, send: 0.45 });
+    if (ai >= 0) {
+      if (band > 0) mtone(t, mf(r + A.o + 12 + tones[ai % 4] + (ai >= 4 ? 12 : 0)), (A.len || 0.14) + sd * 0.3, A.w, A.v * band * (1 - 0.5 * full), { f: A.f, send: 0.45 });
+      // the quiet part: a clean guitar picks the same notes, half as often
+      if (full < 1 && i % 2 === 0 && (M.bpm < 120 || i % 8 !== 2)) mstring(gtr.clean, t, fold(r + tones[ai % 4], ai % 4 ? 57 : 50), sd * 6, 0.2 * (1 - full), gtr.cleanIn);
+    }
     var ln = mus.lead[bar % 8][i];
-    if (ln >= 0 && (bar % 4 !== 0 || i % 2 === 0)) mtone(t, mf(ln), sd * 1.9, M.lead.w, M.lead.v, { f: M.lead.f, send: 0.5, a: 0.01 });
+    if (band > 0 && full < 1 && ln >= 0 && (bar % 4 !== 0 || i % 2 === 0)) mtone(t, mf(ln), sd * 1.9, M.lead.w, M.lead.v * band * (1 - full), { f: M.lead.f, send: 0.5, a: 0.01 });
     if (i === 0) {
-      var barLen = sd * 16;
-      if (M.pad) for (k = 0; k < 3; k++) { mtone(t, mf(r + 12 + tones[k]), barLen * 1.05, "sawtooth", M.pad * 0.6, { f: 700, f2: 500, a: 0.5, det: -7 }); mtone(t, mf(r + 12 + tones[k]), barLen * 1.05, "sawtooth", M.pad * 0.6, { f: 700, f2: 500, a: 0.5, det: 7 }); }
+      var barLen = sd * 16, pv = Math.max(M.pad, 0.04) * 0.6 * (1 - 0.5 * full);
+      for (k = 0; k < 3; k++) { mtone(t, mf(r + 12 + tones[k]), barLen * 1.05, "sawtooth", pv, { f: 700, f2: 500, a: 0.5, det: -7 }); mtone(t, mf(r + 12 + tones[k]), barLen * 1.05, "sawtooth", pv, { f: 700, f2: 500, a: 0.5, det: 7 }); }
       if (M.drone) mtone(t, mf(r - 24), barLen * 1.05, "sawtooth", 0.07, { f: 220, a: 0.8 });
     }
+    guitarStep(M, i, bar, r, t, sd);
   }
   document.addEventListener("visibilitychange", function () {
     if (!ac) return;
@@ -971,6 +1111,7 @@ button.small.alt { padding: 6px 7px; }
     var t = ac.currentTime, sp = clamp(speed / maxSpeed, 0, 1.4);
     eng.frequency.setTargetAtTime(38 + sp * 120 + (nitroOn ? 28 : 0), t, 0.06);
     engG.gain.setTargetAtTime(muted || paused || state === "title" ? 0 : (state === "over" ? 0.004 : 0.013), t, 0.08);
+    if (gtr) updateHeat();
     if (musicG) musicG.gain.setTargetAtTime(muted ? 0 : (state === "race" || state === "count" ? 0.5 : 0.42), t, 0.1);
   }
 
