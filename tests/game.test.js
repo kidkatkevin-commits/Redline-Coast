@@ -84,6 +84,30 @@ test("nitro drains at a rate that makes a full tank last about four and a half s
   assert.deepEqual(errors, []);
 });
 
+test("drift only works while steering, and slowly costs speed", async (t) => {
+  const { page, errors } = await openGame(t, { tk: 6, tf: 0, sd: 0, ly: 1 }); // Country Roads: gentle bends
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.keyboard.down("ArrowUp");
+  await page.clock.runFor(3000);
+  const start = await hudNumber(page, "kmh");
+  await page.keyboard.down("ArrowDown");
+  await page.clock.runFor(500);
+  const straight = await hudNumber(page, "kmh");
+  assert.ok(straight > start, `without steering the car should keep speeding up: ${start} to ${straight}`);
+  await page.clock.runFor(500);
+  const before = await hudNumber(page, "kmh");
+  await page.keyboard.down("ArrowRight");
+  await page.clock.runFor(300);
+  await page.keyboard.up("ArrowRight");
+  await page.keyboard.down("ArrowLeft");
+  await page.clock.runFor(300);
+  const lost = before - await hudNumber(page, "kmh");
+  assert.ok(lost > 10 && lost < 35, `0.6 seconds of drifting cost ${lost} km/h`);
+  assert.deepEqual(errors, []);
+});
+
 /* ---------- two-player lobby ---------- */
 // The player stays parked, so the player's car only ever changes lane when the friend bumps it.
 async function joinFriend(t, role) {
