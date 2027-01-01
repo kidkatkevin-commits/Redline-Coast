@@ -387,7 +387,7 @@ button.small.alt { padding: 6px 7px; }
     },
     // The maps below change how you drive. cars: how much traffic, against the other tracks. wall: how far out you can go.
     {
-      name: "NEON CITY", tag: "HARD", info: "Right-angle corners and heavy traffic. Drift through them.", scale: 0.95, cars: 1.5, wall: 1.45, hardWall: true, stars: true, moon: true, skyline: [1, 1],
+      name: "NEON CITY", tag: "HARD", info: "Right-angle corners and heavy traffic. Brake or drift to make the turn.", scale: 0.95, cars: 1.5, wall: 1.45, hardWall: true, stars: true, moon: true, skyline: [1, 1],
       sky: ["#07041c", "#1c0b4a", "#5a1670", "#c22f8a"], fog: "#4a1a66", sun: ["#ffe6fb", "#ff9ade"], glow: "255,120,220",
       mtn: ["#2a1258", "#160a36"], ground: "#120d26", grass: ["#2b2544", "#241f3b"], road: ["#3a3850", "#343248"],
       rumble: ["#ff3dae", "#3de1ff"], tree: ["#167650", "#1f9163"], rock: ["#3a3558", "#262240"], scenery: "city",
@@ -807,12 +807,12 @@ button.small.alt { padding: 6px 7px; }
   var state = "title"; // title | count | race | over
   var position = 0, playerX = 0, speed = 0, steerVis = 0;
   var score = 0, basePts = 0, nextSec = 5000, timeLeft = 40, cps = 0, nitro = 1, nitroOn = false, boost = 0;
-  var lastPenalty = 0, crashToast = false, shake = 0, flash = 0, cdT = 0, lastCd = 0, overT = 0, demoT = 0, bounce = 0, drift = 0;
+  var lastPenalty = 0, crashToast = false, shake = 0, flash = 0, cdT = 0, lastCd = 0, overT = 0, demoT = 0, bounce = 0, braking_ = false;
   var bgA = 0, bgB = 0, best = 0, prevP = 0, view = "menu";
   var nmCombo = 0, nmTimer = 0, nmCount = 0;
   var hop = 0; // the car's jump after a bump, from 1 down to 0
   var slideV = 0; // sideways speed on slick roads
-  var driftDir = 0, smoke = []; // drift runs from 0 to 1; driftDir is the side the nose points to, -1 or 1
+  var drift = 0; // from 0 to 1. By design the car and the camera look the same while drifting.
   var hitD = -1e9; // runD at the last tree or rock hit
   var runD = 0, runLen = 1, newBest = false; // distance driven this race and the length of its lap, so laps are runD / runLen
   var raceId = 0, goAt = 0; // a lobby race: its id, and when the light goes green on the host's clock
@@ -822,7 +822,7 @@ button.small.alt { padding: 6px 7px; }
   var coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
 
   function resetGame() {
-    position = segL * 2; playerX = 0; speed = 0; steerVis = 0; slideV = 0; hop = 0; drift = 0; smoke = [];
+    position = segL * 2; playerX = 0; speed = 0; steerVis = 0; slideV = 0; hop = 0; drift = 0;
     hitD = -1e9; score = basePts = 0; nextSec = 5000; timeLeft = DIFFS[runDf].start; cps = 0; nitro = 1; boost = 0; shake = 0; flash = 0; overT = 0;
     resetCars();
     prevP = runD = wrapPos(position + playerZ, trackLength); runLen = trackLength;
@@ -917,6 +917,7 @@ button.small.alt { padding: 6px 7px; }
     skidG = ac.createGain(); skidG.gain.value = 0;
     n.connect(f); f.connect(skidG); skidG.connect(ac.destination); n.start();
   }
+
   // Hitting a tree or rock: a low, soft thud with a short rustle of leaves.
   function thump() {
     if (!ac || muted) return;
@@ -1284,12 +1285,12 @@ button.small.alt { padding: 6px 7px; }
     if (state === "race") { awardXp(); saveBest(); } // a race you quit still counts
     paused = false; resumeT = 0; $("stage").classList.remove("paused");
     stopWatch();
-    state = "title"; nitroOn = false; boost = 0; drift = 0; shake = 0;
+    state = "title"; nitroOn = false; boost = 0; drift = 0; braking_ = false; shake = 0;
     if (lobby) setStatus("menu");
     refreshWorld();
     card.innerHTML =
       '<h1>REDLINE <br>COAST</h1>' + xpHtml() +
-      '<div class="keys desk"><b>&larr; &rarr; / A D</b><span>Steer</span><b>&uarr; / W</b><span>Throttle</span><b>&darr; / S</b><span>Drift (hold while steering)</span><b>SPACE / SHIFT</b><span>Nitro boost</span><b>CONTROLLER</b><span>Stick steer, RT gas, LT drift, A nitro</span></div>' +
+      '<div class="keys desk"><b>&larr; &rarr; / A D</b><span>Steer</span><b>&uarr; / W</b><span>Throttle</span><b>&darr; / S</b><span>Brake</span><b>E</b><span>Drift (hold while steering)</span><b>SPACE / SHIFT</b><span>Nitro boost</span><b>CONTROLLER</b><span>Stick steer, RT gas, LT brake, X drift, A nitro</span></div>' +
       '<div class="btns"><button id="go" type="button">Start engine</button>' +
       '<button id="lobbybtn" class="alt" type="button">' + (lobby ? "Lobby: " + lobbyCode.toUpperCase() : "Join a lobby") + '</button>' +
       '<button id="garbtn" class="alt" type="button">Garage</button></div>' +
@@ -2318,7 +2319,7 @@ button.small.alt { padding: 6px 7px; }
     var p = { z: Math.round(wrapPos(position + playerZ, trackLength)), x: Math.round(playerX * 100) / 100, v: Math.round(speed), s: Math.floor(score), cp: cps, st: "racing", b: lobbyBest, lp: lapsDone(), at: clock() };
     if (beingWatched()) {
       p.tl = Math.round(timeLeft * 10) / 10; p.ni = Math.round(nitro * 100) / 100; p.bo = Math.round(boost * 100) / 100;
-      p.sv = Math.round(steerVis * 100) / 100; p.dr = Math.round(drift * driftDir * 100) / 100; p.tr = nearTraffic();
+      p.sv = Math.round(steerVis * 100) / 100; p.bk = braking_ ? 1 : 0; p.tr = nearTraffic();
       sentTraffic = true;
     } else if (sentTraffic) { p.tr = null; sentTraffic = false; }
     lobby.presence(p).catch(function () {});
@@ -2371,9 +2372,7 @@ button.small.alt { padding: 6px 7px; }
     position = wrapPos(f.z - playerZ, trackLength); playerX = f.x; speed = f.v;
     steerVis += (clamp(+pr.sv || 0, -1, 1) - steerVis) * Math.min(1, dt * 9);
     boost += (clamp(+pr.bo || 0, 0, 1) - boost) * Math.min(1, dt * 9);
-    nitroOn = boost > 0.5;
-    var dv = clamp(+pr.dr || 0, -1, 1); if (dv) driftDir = dv < 0 ? -1 : 1;
-    drift += (Math.abs(dv) - drift) * Math.min(1, dt * 9);
+    nitroOn = boost > 0.5; braking_ = pr.bk === 1;
     bgA += seg.curve * sp * dt * 0.012; bgB += seg.curve * sp * dt * 0.024;
     shake = Math.max(0, shake - dt * 2.2); flash = Math.max(0, flash - dt * 3);
     bounce = (Math.random() - 0.5) * sp * 0.9;
@@ -2701,16 +2700,16 @@ button.small.alt { padding: 6px 7px; }
     }
 
     var left = keys.ArrowLeft || keys.KeyA || touch.l || pad.ax < 0, right = keys.ArrowRight || keys.KeyD || touch.r || pad.ax > 0;
-    var dri = keys.ArrowDown || keys.KeyS || touch.d || pad.dri;
-    var gas = keys.ArrowUp || keys.KeyW || coarse || pad.gas;
+    var brk = keys.ArrowDown || keys.KeyS || pad.brk;
+    var dri = keys.KeyE || touch.d || pad.dri;
+    var gas = keys.ArrowUp || keys.KeyW || (coarse && !brk) || pad.gas;
     var nit = keys.Space || keys.ShiftLeft || keys.ShiftRight || touch.n || pad.nit;
     var keyDir = keys.ArrowLeft || keys.KeyA || keys.ArrowRight || keys.KeyD || touch.l || touch.r;
     var steerAmt = (!keyDir && pad.ax) ? Math.abs(pad.ax) : 1;
-    if (state === "over") { left = right = gas = nit = dri = false; }
+    if (state === "over") { left = right = gas = nit = dri = false; brk = true; }
 
-    // Drift works while you steer. The tires stop fighting the corner, and the car slowly loses speed.
-    var drifting = !!dri && !!left !== !!right && speed > maxSpeed * 0.3 && state === "race";
-    if (drifting) driftDir = left ? -1 : 1;
+    // Drift works while you steer. It pulls the car toward that side through the corner, and slowly costs speed.
+    var drifting = !!dri && !brk && !!left !== !!right && speed > maxSpeed * 0.3;
     drift = clamp(drift + (drifting ? 7 : -4) * dt, 0, 1);
 
     var oldP = position;
@@ -2729,10 +2728,11 @@ button.small.alt { padding: 6px 7px; }
     boost += ((nitroOn ? 1 : 0) - boost) * Math.min(1, dt * 5);
     var curMax = maxSpeed * (1 + 0.25 * boost);
 
-    if (state === "over") speed += braking * dt;
-    else if (drifting && speed > maxSpeed * DRIFT_MIN) speed -= maxSpeed * DRIFT_COST * dt;
+    if (drifting && speed > maxSpeed * DRIFT_MIN) speed -= maxSpeed * DRIFT_COST * dt;
     else if (gas) speed += (nitroOn ? accel * 1.9 : accel) * dt;
+    else if (brk) speed += braking * dt;
     else speed += decel * dt;
+    braking_ = !!brk && speed > 100;
 
     var off = playerX < -1 || playerX > 1;
     if (off && speed > offLimit) { speed += offDecel * dt; shake = Math.max(shake, 0.18); }
@@ -3004,11 +3004,9 @@ button.small.alt { padding: 6px 7px; }
     o = o || {};
     var h = w * 0.52, c = ctx;
     c.save(); c.translate(x, y); if (o.tilt) c.rotate(o.tilt);
-    if (!o.side || o.front) {
-      c.fillStyle = "rgba(0,0,0,0.35)"; c.beginPath(); c.ellipse(0, 0, w * 0.54, h * 0.13, 0, 0, 7); c.fill();
-      c.fillStyle = "#14121c"; var ww = w * 0.17, wh = h * 0.38;
-      c.fillRect(-w * 0.5, -wh, ww, wh); c.fillRect(w * 0.5 - ww, -wh, ww, wh);
-    }
+    c.fillStyle = "rgba(0,0,0,0.35)"; c.beginPath(); c.ellipse(0, 0, w * 0.54, h * 0.13, 0, 0, 7); c.fill();
+    c.fillStyle = "#14121c"; var ww = w * 0.17, wh = h * 0.38;
+    c.fillRect(-w * 0.5, -wh, ww, wh); c.fillRect(w * 0.5 - ww, -wh, ww, wh);
     var bd = o.body | 0, ay = 0.66, tls;
     function P(pts, fill) { c.fillStyle = fill; c.beginPath(); c.moveTo(pts[0] * w, -pts[1] * h); for (var q = 2; q < pts.length; q += 2) c.lineTo(pts[q] * w, -pts[q + 1] * h); c.closePath(); c.fill(); }
     function R(x0, y0, x1, y1, fill) { c.fillStyle = fill; c.fillRect(x0 * w, -y1 * h, (x1 - x0) * w, (y1 - y0) * h); }
@@ -3097,10 +3095,10 @@ button.small.alt { padding: 6px 7px; }
     if (sp === 1) { R(-0.5, ay - 0.08, 0.5, ay, col.dark); R(-0.36, ay - 0.16, -0.31, ay - 0.08, col.dark); R(0.31, ay - 0.16, 0.36, ay - 0.08, col.dark); }
     else if (sp === 2) { P([-0.4, ay - 0.1, -0.44, ay - 0.02, 0.44, ay - 0.02, 0.4, ay - 0.1], col.dark); R(-0.4, ay - 0.1, 0.4, ay - 0.06, col.body); }
     else if (sp === 3) { R(-0.5, ay + 0.08, 0.5, ay + 0.17, col.dark); R(-0.52, ay - 0.04, -0.46, ay + 0.2, col.body); R(0.46, ay - 0.04, 0.52, ay + 0.2, col.body); R(-0.36, ay - 0.08, -0.31, ay + 0.08, col.dark); R(0.31, ay - 0.08, 0.36, ay + 0.08, col.dark); }
-    var tl = o.side ? col.dark : o.brake ? "#ff5a5a" : "#c4162c", tk;
+    var tl = o.brake ? "#ff5a5a" : "#c4162c", tk;
     for (tk = 0; tk < 2; tk++) R(tls[tk][0], tls[tk][1], tls[tk][2], tls[tk][3], tl);
     if (o.brake) { c.globalAlpha = 0.35; for (tk = 0; tk < 2; tk++) R(tls[tk][0] - 0.05, tls[tk][1] - 0.04, tls[tk][2] + 0.05, tls[tk][3] + 0.05, "#ff3030"); c.globalAlpha = 1; }
-    if (!o.side) R(-0.08, 0.28, 0.08, 0.37, "#f5f0e0");
+    R(-0.08, 0.28, 0.08, 0.37, "#f5f0e0");
     if (o.flame > 0.05) {
       for (var s = -1; s <= 1; s += 2) {
         var fx = s * w * 0.24, fy = -h * 0.2, fr = w * (0.07 + 0.09 * o.flame) * (0.8 + Math.random() * 0.4);
@@ -3110,28 +3108,6 @@ button.small.alt { padding: 6px 7px; }
       }
     }
     c.restore();
-  }
-  // The side of a drifting car: darker copies of it, stepping away toward the side its nose points to.
-  function drawDriftSide(x, y, w, me) {
-    var side = { body: me.col.dark, dark: me.col.dark }, n = 6;
-    for (var k = n; k > 0; k--) {
-      var f = k / n * drift;
-      drawCar(x + driftDir * w * 0.3 * f, y - w * 0.07 * f, w * (1 - 0.14 * f), side, { body: me.body, sp: me.sp, tilt: steerVis * 0.07, side: true, front: k === n });
-    }
-  }
-  // Tire smoke from the rear wheels, drifting back toward the camera and out of the corner.
-  var smokeT = 0;
-  function drawSmoke(y, w) {
-    var now = performance.now(), dt = paused ? 0 : Math.min(0.05, (now - smokeT) / 1000), i, q; smokeT = now;
-    if (drift > 0.4 && dt > 0 && Math.random() < dt * 60) for (i = -1; i <= 1; i += 2) smoke.push({ x: i * 0.42, y: 0, t: 0, d: driftDir, s: Math.random() });
-    smoke = smoke.filter(function (p) { return (p.t += dt * 1.8) < 1; });
-    ctx.fillStyle = "#e9e6f2";
-    for (i = 0; i < smoke.length; i++) {
-      q = smoke[i];
-      ctx.globalAlpha = 0.34 * (1 - q.t);
-      ctx.beginPath(); ctx.arc(W / 2 + w * (q.x - q.d * q.t * (0.5 + q.s * 0.5)), y - w * (0.02 + q.t * 0.16 * q.s), w * (0.06 + q.t * 0.2), 0, 7); ctx.fill();
-    }
-    ctx.globalAlpha = 1;
   }
   function drawPine(x, y, w) {
     var h = w * 2.4;
@@ -3294,12 +3270,9 @@ button.small.alt { padding: 6px 7px; }
     var destY = H / 2 - (cd / playerZ * lerp(playerSeg.p1.camera.y !== undefined ? playerSeg.p1.camera.y : 0, playerSeg.p2.camera.y !== undefined ? playerSeg.p2.camera.y : 0, playerPct) * H / 2);
     destY = Math.min(destY, H) - H * 0.035 + bounce - Math.sin(hop * Math.PI) * H * 0.05;
     var me = carLook(watched());
-    var over = state === "over" && !watching;
-    drawSmoke(destY, pwid);
-    if (drift > 0.02) drawDriftSide(W / 2, destY, pwid, me);
-    drawCar(W / 2, destY, pwid, me.col, { body: me.body, sp: me.sp, player: true, tilt: steerVis * 0.07, brake: over, flame: boost });
+    drawCar(W / 2, destY, pwid, me.col, { body: me.body, sp: me.sp, player: true, tilt: steerVis * 0.07, brake: braking_ || (state === "over" && !watching), flame: boost });
     if (THEME.cave) {
-      glows.push({ t: "tail", x: W / 2 - pwid * 0.325, y: destY - pwid * 0.21, r: pwid * 0.28, a: over ? 1 : 0.8 }, { t: "tail", x: W / 2 + pwid * 0.325, y: destY - pwid * 0.21, r: pwid * 0.28, a: over ? 1 : 0.8 });
+      glows.push({ t: "tail", x: W / 2 - pwid * 0.325, y: destY - pwid * 0.21, r: pwid * 0.28, a: braking_ ? 1 : 0.8 }, { t: "tail", x: W / 2 + pwid * 0.325, y: destY - pwid * 0.21, r: pwid * 0.28, a: braking_ ? 1 : 0.8 });
       drawGlows();
     }
     if (THEME.fx) drawFX();
@@ -3398,11 +3371,11 @@ button.small.alt { padding: 6px 7px; }
   });
 
   /* ---------- gamepad ---------- */
-  var pad = { ax: 0, gas: false, dri: false, nit: false }, padPrev = {}, padSeen = false;
+  var pad = { ax: 0, gas: false, brk: false, dri: false, nit: false }, padPrev = {}, padSeen = false;
   function pollPad() {
     var gps = navigator.getGamepads ? navigator.getGamepads() : [], g = null, i;
     for (i = 0; i < gps.length; i++) if (gps[i] && gps[i].connected) { g = gps[i]; break; }
-    pad.ax = 0; pad.gas = pad.dri = pad.nit = false;
+    pad.ax = 0; pad.gas = pad.brk = pad.dri = pad.nit = false;
     if (!g) return;
     function bt(n) { var b = g.buttons[n]; return !!b && (b.pressed || b.value > 0.5); }
     var x = g.axes.length ? g.axes[0] : 0;
@@ -3410,8 +3383,9 @@ button.small.alt { padding: 6px 7px; }
     if (Math.abs(x) < 0.15) x = 0; else x = Math.sign(x) * Math.min(1, (Math.abs(x) - 0.15) / 0.75);
     pad.ax = x;
     pad.gas = bt(7) || bt(12) || (g.axes.length > 1 && g.axes[1] < -0.6);
-    pad.dri = bt(6) || bt(1) || bt(13) || (g.axes.length > 1 && g.axes[1] > 0.6);
-    pad.nit = bt(0) || bt(5) || bt(2);
+    pad.brk = bt(6) || bt(1) || bt(13) || (g.axes.length > 1 && g.axes[1] > 0.6);
+    pad.nit = bt(0) || bt(5);
+    pad.dri = bt(2);
     var now = { a: bt(0), start: bt(9), b: bt(1), sel: bt(8), l: bt(14), r: bt(15) };
     if (now.sel && !padPrev.sel) escPress();
     var anyPress = (now.a && !padPrev.a) || (now.start && !padPrev.start) || (now.b && !padPrev.b);
