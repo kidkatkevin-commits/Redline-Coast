@@ -84,6 +84,55 @@ test("nitro drains at a rate that makes a full tank last about four and a half s
   assert.deepEqual(errors, []);
 });
 
+test("drift only works while steering, and slowly costs speed", async (t) => {
+  const { page, errors } = await openGame(t, { tk: 6, tf: 0, sd: 0, ly: 1 }); // Country Roads: gentle bends
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.keyboard.down("ArrowUp");
+  await page.clock.runFor(3000);
+  const start = await hudNumber(page, "kmh");
+  await page.keyboard.down("KeyE");
+  await page.clock.runFor(500);
+  const straight = await hudNumber(page, "kmh");
+  assert.ok(straight > start, `without steering the car should keep speeding up: ${start} to ${straight}`);
+  await page.clock.runFor(500);
+  const before = await hudNumber(page, "kmh");
+  await page.keyboard.down("ArrowRight");
+  await page.clock.runFor(300);
+  await page.keyboard.up("ArrowRight");
+  await page.keyboard.down("ArrowLeft");
+  await page.clock.runFor(300);
+  const lost = before - await hudNumber(page, "kmh");
+  assert.ok(lost > 10 && lost < 35, `0.6 seconds of drifting cost ${lost} km/h`);
+  assert.deepEqual(errors, []);
+});
+
+test("on a controller X drifts without using nitro, and LT still brakes", async (t) => {
+  const { page, errors } = await openGame(t, { tk: 6, tf: 0, sd: 0, ly: 1 });
+  await page.evaluate(() => {
+    const pad = window.testPad = { connected: true, axes: [0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+    navigator.getGamepads = () => [pad];
+  });
+  const hold = (i, on) => page.evaluate(([i, on]) => { window.testPad.buttons[i] = { pressed: on, value: on ? 1 : 0 }; }, [i, on]);
+  const tank = () => page.evaluate(() => new DOMMatrix(document.getElementById("nbar").style.transform).a);
+  await page.click("#go");
+  await page.click("#go");
+  await page.clock.runFor(COUNTDOWN_MS);
+  await hold(7, true);
+  await page.clock.runFor(4000);
+  const fast = await hudNumber(page, "kmh");
+  await hold(2, true); await hold(15, true);
+  await page.clock.runFor(500);
+  const drifted = await hudNumber(page, "kmh");
+  assert.ok(drifted < fast && drifted > fast - 30, `half a second of drifting went from ${fast} to ${drifted} km/h`);
+  assert.equal(await tank(), 1);
+  await hold(2, false); await hold(15, false); await hold(7, false); await hold(6, true);
+  await page.clock.runFor(500);
+  assert.ok(await hudNumber(page, "kmh") < drifted - 80, "LT should brake hard");
+  assert.deepEqual(errors, []);
+});
+
 /* ---------- two-player lobby ---------- */
 // The player stays parked, so the player's car only ever changes lane when the friend bumps it.
 async function joinFriend(t, role) {
