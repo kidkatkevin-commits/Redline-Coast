@@ -185,6 +185,21 @@ button.small.alt { padding: 6px 7px; }
 .paused #peek, .paused #lbbtn { display: none; }
 #overlay.peeked { opacity: 0; pointer-events: none; }
 
+/* Controller: a clear ring on the chosen control, button hints along the bottom, and on-screen keys for typing. */
+.card { scroll-padding: 12px 0 76px; }
+#padhint { display: none; position: absolute; z-index: 6; left: 0; right: 0; bottom: max(8px, env(safe-area-inset-bottom, 0px)); text-align: center; white-space: pre-wrap; pointer-events: none; font-size: clamp(8px, 1.2vw, 13px); line-height: 1.5; color: var(--cyan); text-shadow: 2px 2px 0 #000; }
+.padon #padhint { display: block; }
+.padon #touch { display: none; }
+.padon #overlay { padding-bottom: 42px; }
+.padon button:focus, .padon input:focus, .padon a:focus { outline: 4px solid var(--cyan); outline-offset: 3px; }
+.padon .tiles button:focus, .padon .optrow button:focus { outline-offset: 1px; }
+#osk { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(8, 5, 24, 0.8); }
+.oskbox { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 18px; max-height: 100%; box-sizing: border-box; background: #0d0a1f; border: 3px solid var(--ink); box-shadow: 6px 6px 0 var(--hot); }
+.oskout { font-size: 16px; min-height: 1.3em; white-space: pre; color: var(--cyan); }
+.oskkeys { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
+.oskkeys.num { grid-template-columns: repeat(5, 1fr); }
+.oskkeys button.small.alt { min-width: 34px; min-height: 34px; padding: 4px; }
+
 /* Turn GPS: sits in the strip between the corner buttons, which every screen size leaves empty. */
 #gps { position: absolute; top: max(10px, env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); box-sizing: border-box; height: 34px; padding: 0 10px 4px; display: flex; align-items: center; gap: 8px; pointer-events: none; overflow: hidden; background: var(--panel); border: 2px solid var(--ink); box-shadow: 3px 3px 0 #000; color: var(--ink); }
 #gps svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--cyan); stroke-width: 4; }
@@ -292,6 +307,7 @@ button.small.alt { padding: 6px 7px; }
   <div id="overlay">
     <div class="card" id="card"></div>
   </div>
+  <div id="padhint" aria-hidden="true"></div>
   <button id="lbbtn" type="button" aria-label="Leaderboard" title="Leaderboard">&#9733;</button>
   <button id="quit" type="button" aria-label="Quit to menu" title="Quit to menu (Esc)">&#9211;</button>
   <button id="peek" type="button" aria-label="Hide or show menu" title="Hide menu to watch the drive">&#10005;</button>
@@ -1277,11 +1293,11 @@ button.small.alt { padding: 6px 7px; }
     refreshWorld();
     card.innerHTML =
       '<h1>REDLINE <br>COAST</h1>' + xpHtml() +
-      '<div class="keys desk"><b>&larr; &rarr; / A D</b><span>Steer</span><b>&uarr; / W</b><span>Throttle</span><b>&darr; / S</b><span>Brake</span><b>SPACE / SHIFT</b><span>Nitro boost</span><b>CONTROLLER</b><span>Stick steer, RT gas, LT brake, A nitro</span></div>' +
+      '<div class="keys desk"><b>&larr; &rarr; / A D</b><span>Steer</span><b>&uarr; / W</b><span>Throttle</span><b>&darr; / S</b><span>Brake</span><b>SPACE / SHIFT</b><span>Nitro boost</span><b>CONTROLLER</b><span>Stick steer, RT gas, LT brake, A nitro, START pause</span></div>' +
       '<div class="btns"><button id="go" type="button">Start engine</button>' +
       '<button id="lobbybtn" class="alt" type="button">' + (lobby ? "Lobby: " + lobbyCode.toUpperCase() : "Join a lobby") + '</button>' +
       '<button id="garbtn" class="alt" type="button">Garage</button></div>' +
-      '<p id="blink">' + (coarse ? "TAP TO START" : "PRESS ENTER") + '</p>';
+      '<p id="blink">' + startHint() + '</p>';
     view = "menu"; overlay.hidden = false;
     $("go").addEventListener("click", showLevels);
     $("lobbybtn").addEventListener("click", showLobby);
@@ -2656,6 +2672,7 @@ button.small.alt { padding: 6px 7px; }
     var nowT = performance.now();
     if (state === "race" && nowT - lastPenalty > 800) { lastPenalty = nowT; var pen = DIFFS[runDf].crash; timeLeft = Math.max(0, timeLeft - pen); if (!crashToast && pen) toast("-" + pen + "s"); }
     crashToast = false;
+    if (soft) rumble(0.6, 0.3, 220); else rumble(1, 0.7, 350);
     if (soft) thump(); else blip(80, 0.28, "sawtooth", 0.14);
   }
 
@@ -2716,7 +2733,7 @@ button.small.alt { padding: 6px 7px; }
     braking_ = !!brk && speed > 100;
 
     var off = playerX < -1 || playerX > 1;
-    if (off && speed > offLimit) { speed += offDecel * dt; shake = Math.max(shake, 0.18); }
+    if (off && speed > offLimit) { speed += offDecel * dt; shake = Math.max(shake, 0.18); if (state === "race" && (offRumbleT -= dt) <= 0) { offRumbleT = 0.15; rumble(0.12, 0.3, 170); } }
     if (speed > curMax) speed = Math.max(curMax, speed + decel * 2 * dt);
     var mud = playerSeg.mud;
     if (mud && speed > maxSpeed * 0.5 && overlap(playerX, CAR_W, mud[0], mud[1] * 2, 0.8)) { speed -= maxSpeed * 1.1 * dt; shake = Math.max(shake, 0.25); }
@@ -2726,7 +2743,7 @@ button.small.alt { padding: 6px 7px; }
       bi = (bi + 1) % segments.length;
       (segments[bi].bumps || []).forEach(function (b) {
         if (speed < maxSpeed * 0.3 || !overlap(playerX, CAR_W, b.x, b.w * 2, 0.8)) return;
-        speed *= b.hole ? 0.86 : 0.9; hop = 1; shake = Math.max(shake, 0.5); blip(110, 0.12, "triangle", 0.12);
+        speed *= b.hole ? 0.86 : 0.9; hop = 1; shake = Math.max(shake, 0.5); rumble(0.5, 0.2, 120); blip(110, 0.12, "triangle", 0.12);
       });
     }
     hop = Math.max(0, hop - dt * 3.5);
@@ -3277,10 +3294,19 @@ button.small.alt { padding: 6px 7px; }
     if (lobby || paused || (state !== "race" && state !== "count")) return;
     paused = true; resumeT = 0; shake = 0; keys = {}; touch.l = touch.r = touch.b = touch.n = false;
     $("stage").classList.add("paused"); msgEl.className = "";
-    card.innerHTML = '<h1>PAUSED</h1><div class="btns"><button id="presume" type="button">Resume</button><button id="pquit" class="alt" type="button">Quit race</button></div>';
+    card.innerHTML = '<h1>PAUSED</h1><div class="btns"><button id="presume" type="button">Resume</button><button id="pquit" class="alt" type="button">Quit race</button>' +
+      (padG ? '<button id="prumble" class="alt" type="button"></button>' : "") + '</div>';
     view = "pause"; overlay.hidden = false;
     $("presume").addEventListener("click", resumeGame);
     $("pquit").addEventListener("click", showTitle);
+    if (padG) {
+      var rb = $("prumble"), label = function () { rb.textContent = "Rumble: " + (rumbleOn ? "on" : "off"); };
+      rb.addEventListener("click", function () {
+        rumbleOn = !rumbleOn; try { localStorage.setItem("redline-rumble", rumbleOn ? "1" : "0"); } catch (e) {}
+        label(); rumble(0.6, 0.6, 200);
+      });
+      label();
+    }
     $("presume").focus();
   }
   function resumeGame() {
@@ -3308,12 +3334,13 @@ button.small.alt { padding: 6px 7px; }
   function quitLevel() {
     var now = performance.now();
     if (now - quitArmT < 2500) { quitArmT = -1e9; $("quit").classList.remove("arm"); msgEl.className = ""; showTitle(); return; }
-    quitArmT = now; $("quit").classList.add("arm"); toast(coarse ? "TAP AGAIN TO QUIT" : "PRESS ESC AGAIN TO QUIT");
+    quitArmT = now; $("quit").classList.add("arm"); toast(padOn ? "PRESS " + padKeys().start + " AGAIN TO QUIT" : coarse ? "TAP AGAIN TO QUIT" : "PRESS ESC AGAIN TO QUIT");
     setTimeout(function () { if (performance.now() - quitArmT >= 2450) $("quit").classList.remove("arm"); }, 2500);
   }
   function escPress() {
     if (!overlay.hidden) {
-      if (overlay.classList.contains("peeked")) { overlay.classList.remove("peeked"); $("peek").innerHTML = "&#10005;"; }
+      if (osk) closeOsk(false);
+      else if (overlay.classList.contains("peeked")) { overlay.classList.remove("peeked"); $("peek").innerHTML = "&#10005;"; }
       else if (view === "levels") levelsBack();
       else if (view === "players") showLobby();
       else if (view !== "menu") showTitle();
@@ -3352,43 +3379,207 @@ button.small.alt { padding: 6px 7px; }
   });
 
   /* ---------- gamepad ---------- */
-  var pad = { ax: 0, gas: false, brk: false, nit: false }, padPrev = {}, padSeen = false;
-  function pollPad() {
-    var gps = navigator.getGamepads ? navigator.getGamepads() : [], g = null, i;
-    for (i = 0; i < gps.length; i++) if (gps[i] && gps[i].connected) { g = gps[i]; break; }
-    pad.ax = 0; pad.gas = pad.brk = pad.nit = false;
-    if (!g) return;
-    function bt(n) { var b = g.buttons[n]; return !!b && (b.pressed || b.value > 0.5); }
-    var x = g.axes.length ? g.axes[0] : 0;
-    if (bt(14)) x = -1; else if (bt(15)) x = 1;
-    if (Math.abs(x) < 0.15) x = 0; else x = Math.sign(x) * Math.min(1, (Math.abs(x) - 0.15) / 0.75);
-    pad.ax = x;
-    pad.gas = bt(7) || bt(12) || (g.axes.length > 1 && g.axes[1] < -0.6);
-    pad.brk = bt(6) || bt(1) || bt(13) || (g.axes.length > 1 && g.axes[1] > 0.6);
-    pad.nit = bt(0) || bt(5) || bt(2);
-    var now = { a: bt(0), start: bt(9), b: bt(1), sel: bt(8), l: bt(14), r: bt(15) };
-    if (now.sel && !padPrev.sel) escPress();
-    var anyPress = (now.a && !padPrev.a) || (now.start && !padPrev.start) || (now.b && !padPrev.b);
-    if (anyPress) initAudio();
-    if (!overlay.hidden && !overlay.classList.contains("peeked")) {
-      var ok = (now.a && !padPrev.a) || (now.start && !padPrev.start), no = now.b && !padPrev.b;
-      if (view === "pause") { if (ok || no) resumeGame(); padPrev = now; return; }
-      if (view === "levels") {
-        if (ok) startGame(); else if (no) levelsBack();
-        else if (now.r && !padPrev.r) setCfg({ tk: (cfg.tk + 1) % TRACKS.length });
-        else if (now.l && !padPrev.l) setCfg({ tk: (cfg.tk + TRACKS.length - 1) % TRACKS.length });
-      } else if (ok && state === "title" && view === "menu") showLevels();
-      else if (ok && state === "over" && view === "over") startGame();
-      else if (no && state === "over" && view === "over") showTitle();
-    }
-    if (overlay.hidden && now.start && !padPrev.start) pauseGame();
-    if (watching) {
-      if (now.l && !padPrev.l) watchNext(-1); else if (now.r && !padPrev.r) watchNext(1);
-      else if ((now.a && !padPrev.a) || (now.b && !padPrev.b)) showOver();
-    }
-    padPrev = now;
+  var pad = { ax: 0, gas: false, brk: false, nit: false }, padPrev = null, padId = -1, padOn = false, padG = null;
+  var padView = "", padNth = 0, padDir = "", padWait = 0, padShown = 0, padT = 0, osk = null, rumbleOn = true, offRumbleT = 0;
+  try { rumbleOn = localStorage.getItem("redline-rumble") !== "0"; } catch (e) {}
+  // Names of the bottom, right, left and top buttons, as printed on the controller. Places, not letters, decide what they do.
+  function padKeys() {
+    var id = padG ? padG.id : "";
+    if (/054c|dualshock|dualsense|playstation|^wireless controller/i.test(id)) return { a: "\u2715", b: "\u25CB", x: "\u25A1", y: "\u25B3", lt: "L2", rt: "R2", lb: "L1", rb: "R1", start: "OPTIONS" };
+    if (/057e|nintendo|switch|joy-con/i.test(id)) return { a: "B", b: "A", x: "Y", y: "X", lt: "ZL", rt: "ZR", lb: "L", rb: "R", start: "+" };
+    return { a: "A", b: "B", x: "X", y: "Y", lt: "LT", rt: "RT", lb: "LB", rb: "RB", start: "START" };
   }
-  window.addEventListener("gamepadconnected", function () { padSeen = true; toast("CONTROLLER READY"); });
+  function startHint() { return padOn ? "PRESS " + padKeys().a : coarse ? "TAP TO START" : "PRESS ENTER"; }
+  function setPadOn(on) {
+    if (padOn === on) return;
+    padOn = on; $("stage").classList.toggle("padon", on);
+    if (!on) { padView = ""; pad.ax = 0; pad.gas = pad.brk = pad.nit = false; }
+    if ($("blink")) $("blink").textContent = startHint();
+  }
+  function rumble(strong, weak, ms) {
+    var v = padG && padG.vibrationActuator;
+    if (!rumbleOn || !padOn || !v || !v.playEffect) return;
+    try { var p = v.playEffect("dual-rumble", { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  }
+  // The controller in use: the last one that was touched, so an idle one that is also plugged in cannot block it.
+  function findPad() {
+    var gps = [], found = null, i, g;
+    try { gps = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) {} // a page that embeds the game can forbid controllers
+    for (i = 0; i < gps.length; i++) {
+      g = gps[i]; if (!g || !g.connected) continue;
+      if (Array.prototype.some.call(g.buttons, function (b) { return b.pressed; }) || Math.abs(g.axes[0] || 0) > 0.5 || Math.abs(g.axes[1] || 0) > 0.5) {
+        if (!found || g.index === padId) found = g;
+      }
+    }
+    if (found) {
+      if (found.index !== padId) { padId = found.index; padPrev = null; }
+      padG = found; setPadOn(true); return found;
+    }
+    for (i = 0; i < gps.length; i++) if (gps[i] && gps[i].connected && gps[i].index === padId) return gps[i];
+    return null;
+  }
+  function readPad(g) {
+    function bt(n, min) { var b = g.buttons[n]; return !!b && (b.pressed || b.value > (min || 0.5)); }
+    var x = g.axes[0] || 0, y = g.axes[1] || 0, r = {
+      a: bt(0), b: bt(1), x: bt(2), y: bt(3), lb: bt(4), rb: bt(5), lt: bt(6, 0.15), rt: bt(7, 0.15), sel: bt(8), start: bt(9),
+      up: bt(12), down: bt(13), left: bt(14), right: bt(15), sx: x, sy: y, scroll: g.mapping === "standard" ? g.axes[3] || 0 : 0
+    };
+    // Controllers the browser has no layout for report the D-pad as one dial on axis 9: -1 is up, then clockwise in steps of 2/7.
+    if (g.mapping !== "standard" && g.axes.length > 9) {
+      var d = (g.axes[9] + 1) * 3.5, k = Math.round(d);
+      if (k >= 0 && k <= 7 && Math.abs(d - k) < 0.2) { r.up = r.up || k === 7 || k < 2; r.right = r.right || (k > 0 && k < 4); r.down = r.down || (k > 2 && k < 6); r.left = r.left || k > 4; }
+    }
+    return r;
+  }
+  function pollPad() {
+    var g = findPad();
+    pad.ax = 0; pad.gas = pad.brk = pad.nit = false;
+    if (!g || !padOn) { padPrev = null; return; }
+    padG = g;
+    var now = readPad(g), was = padPrev || now, t = performance.now(), dt = Math.min(0.05, (t - padT) / 1000); // the press that wakes the controller does nothing else
+    padT = t; padPrev = now;
+    function hit(k) { return now[k] && !was[k]; }
+    var x = now.left ? -1 : now.right ? 1 : now.sx;
+    pad.ax = Math.abs(x) < 0.15 ? 0 : Math.sign(x) * Math.min(1, (Math.abs(x) - 0.15) / 0.75);
+    pad.brk = now.lt || now.b || now.down;
+    pad.gas = !pad.brk && (now.rt || now.up || now.sy < -0.6);
+    pad.nit = now.a || now.rb; // X stays free
+    if (hit("a") || hit("b") || hit("start")) initAudio();
+    padHints();
+    if (!overlay.hidden) { padMenu(now, hit, t, dt); return; }
+    padView = ""; if (osk) closeOsk(false);
+    if (watching) {
+      if (hit("left") || hit("lb") || (now.sx < -0.6 && was.sx >= -0.6)) watchNext(-1);
+      else if (hit("right") || hit("rb") || (now.sx > 0.6 && was.sx <= 0.6)) watchNext(1);
+      else if (hit("a") || hit("b") || hit("start") || hit("sel")) showOver();
+    } else if (hit("start") || hit("sel")) escPress();
+  }
+
+  /* Menus: the stick or D-pad moves the focus to the nearest control in that direction. */
+  function padItems() {
+    var root = osk || card, list = Array.prototype.slice.call(root.querySelectorAll("button, input, a[href]"));
+    if (!osk) list.push($("snd"), $("lbbtn"));
+    return list.filter(function (el) { return !el.disabled && el.getClientRects().length; });
+  }
+  // Where a control is. The buttons that stick to the bottom of a list count as below all of it, and the corner buttons as above.
+  function padBox(el) {
+    var r = el.getBoundingClientRect(), dy = el === $("snd") || el === $("lbbtn") ? -1e4 : el.closest(".lvlgo") || (el.closest(".btns") && $("res")) ? 1e4 : 0;
+    return { l: r.left, r: r.right, t: r.top + dy, b: r.bottom + dy };
+  }
+  function padMove(from, dir, items) {
+    var a = padBox(from), best = null, bestD = 1e9, vert = dir === "up" || dir === "down";
+    items.forEach(function (el) {
+      if (el === from) return;
+      var b = padBox(el);
+      var ahead = dir === "up" ? a.t - b.b : dir === "down" ? b.t - a.b : dir === "left" ? a.l - b.r : b.l - a.r;
+      var gap = vert ? Math.max(0, b.l - a.r, a.l - b.r) : Math.max(0, b.t - a.b, a.t - b.b);
+      if (ahead < -4 || (!vert && gap > 0)) return;
+      var mid = vert ? Math.abs(a.l + a.r - b.l - b.r) / 2 : Math.abs(a.t + a.b - b.t - b.b) / 2, d = ahead + gap * 2 + mid * 0.2;
+      if (d < bestD) { bestD = d; best = el; }
+    });
+    return best;
+  }
+  function padFocus(el) {
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    if (card.contains(el) && !el.closest(".lvlgo")) el.scrollIntoView({ block: "nearest" });
+  }
+  function slide(el, d) {
+    el.value = +el.value + d;
+    el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function padMenu(now, hit, t, dt) {
+    if (overlay.classList.contains("peeked")) { if (hit("a") || hit("b") || hit("start") || hit("sel")) escPress(); return; }
+    if (osk && !osk.field.isConnected) closeOsk(false);
+    var items = padItems(), cur = document.activeElement, scr = osk ? "osk" : view;
+    var dir = now.up || now.sy < -0.6 ? "up" : now.down || now.sy > 0.6 ? "down" : now.left || now.sx < -0.6 ? "left" : now.right || now.sx > 0.6 ? "right" : "";
+    if (padView !== scr) {
+      if (!padView) padDir = dir; // the stick may still be held from the race
+      if (scr === "over") padShown = t;
+      padView = scr; padNth = -1;
+      if (items.indexOf(cur) < 0) cur = null;
+    }
+    if (items.indexOf(cur) < 0) { // a menu just opened, or it was redrawn and the focused control was replaced
+      cur = padNth >= 0 ? items[Math.min(padNth, items.length - 1)] : (!osk && $("go") && !$("go").disabled && $("go")) || items.filter(function (el) { return el.tagName === "BUTTON"; })[0];
+      padFocus(cur);
+    }
+    padNth = items.indexOf(cur);
+    if (Math.abs(now.scroll) > 0.25) card.scrollTop += now.scroll * 900 * dt;
+    if (dir !== padDir) { padDir = dir; padWait = t + 380; } else if (dir && t > padWait) padWait = t + (cur && cur.type === "range" ? 40 : 120); else dir = "";
+    if (dir && cur) {
+      if (cur.type === "range" && (dir === "left" || dir === "right")) slide(cur, dir === "left" ? -5 : 5);
+      else { var to = padMove(cur, dir, items); if (to) { padFocus(to); padNth = items.indexOf(to); } }
+      return;
+    }
+    if (scr === "over" && t - padShown < 700) return; // a nitro press as the race ends must not start the next one
+    if (osk) {
+      if (hit("a") && cur) cur.click(); else if (hit("x")) osk.del(); else if (hit("b")) closeOsk(false); else if (hit("start")) closeOsk(true);
+      return;
+    }
+    if (hit("a") && cur) { if (cur.type === "text") openOsk(cur); else cur.click(); }
+    else if (hit("b") || hit("sel")) { if (view === "pause") resumeGame(); else if (view === "garage") $("gdone").click(); else escPress(); }
+    else if (hit("start")) { if (view === "pause") resumeGame(); else if ($("go") && !$("go").disabled) $("go").click(); }
+    else if (view === "levels" && (hit("lb") || hit("rb"))) setCfg({ tk: (cfg.tk + (now.rb ? 1 : TRACKS.length - 1)) % TRACKS.length });
+  }
+
+  /* On-screen keys for the driver name and the lobby code. */
+  function openOsk(field) {
+    var digits = field.id === "pcode", text = field.value, out, keysEl;
+    osk = document.createElement("div"); osk.id = "osk"; osk.field = field;
+    osk.innerHTML = '<div class="oskbox"><div class="oskout"></div><div class="oskkeys' + (digits ? " num" : "") + '"></div><div class="btns row"></div></div>';
+    out = osk.querySelector(".oskout"); keysEl = osk.querySelector(".oskkeys");
+    function draw() { out.textContent = text + (text.length < field.maxLength ? "_" : ""); }
+    function key(parent, label, cls, fn) {
+      var b = document.createElement("button"); b.type = "button"; b.className = cls; b.textContent = label;
+      b.addEventListener("click", fn); parent.appendChild(b); return b;
+    }
+    osk.del = function () { text = text.slice(0, -1); draw(); };
+    osk.text = function () { return text; };
+    (digits ? "1234567890" : "1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ-_").split("").forEach(function (ch) {
+      key(keysEl, ch, "small alt", function () {
+        if (text.length < field.maxLength) text += ch;
+        draw(); if (digits && text.length === field.maxLength) done.focus();
+      });
+    });
+    var row = osk.querySelector(".btns");
+    if (!digits) key(row, "Space", "small alt", function () { if (text.length < field.maxLength) text += " "; draw(); });
+    key(row, "Delete", "small alt", osk.del);
+    var done = key(row, "Done", "small", function () { closeOsk(true); });
+    overlay.appendChild(osk); draw();
+  }
+  function closeOsk(save) {
+    var f = osk.field, text = osk.text();
+    osk.remove(); osk = null;
+    if (!f.isConnected) return;
+    padFocus(f); padView = view; padNth = padItems().indexOf(f);
+    if (!save) return;
+    f.value = text;
+    if (f.id === "pcode" && text.length === 4) padFocus($("ljoin"));
+    f.dispatchEvent(new Event("input", { bubbles: true })); f.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  // One line at the bottom of the screen: what the buttons do here. Hidden while driving.
+  function padHints() {
+    var k = padKeys(), h = "";
+    if (osk) h = k.a + " TYPE   " + k.x + " DELETE   " + k.b + " CANCEL   " + k.start + " DONE";
+    else if (!overlay.hidden) {
+      h = k.a + " SELECT   " + (view === "menu" ? "" : k.b + (view === "pause" ? " RESUME   " : " BACK   ")) + (view === "levels" ? k.lb + " " + k.rb + " LEVEL   " + k.start + " RACE" : "");
+      // Browsers hold back sound until a click or a key, and a controller does not count.
+      if (!muted && (!ac || ac.state === "suspended") && (!navigator.userActivation || !navigator.userActivation.hasBeenActive)) h += "   CLICK OR PRESS A KEY ONCE FOR SOUND";
+    } else if (watching) h = k.lb + " " + k.rb + " CHANGE FRIEND   " + k.a + " RESULTS";
+    else if (state === "count" || resumeT > 0) h = k.rt + " GAS   " + k.lt + " BRAKE   " + k.a + " NITRO   " + k.start + (lobby ? " QUIT" : " PAUSE");
+    if (hudCache.padhint !== h) { hudCache.padhint = h; $("padhint").textContent = h; }
+  }
+  window.addEventListener("gamepadconnected", function () { if (overlay.hidden) toast("CONTROLLER READY"); });
+  window.addEventListener("gamepaddisconnected", function (e) {
+    if (e.gamepad.index !== padId) return;
+    padId = -1; padG = null; padPrev = null;
+    if (!padOn) return;
+    setPadOn(false);
+    if (overlay.hidden) { if (lobby) toast("CONTROLLER LOST"); else pauseGame(); }
+  });
+  document.addEventListener("pointerdown", function () { setPadOn(false); }, { passive: true });
+  document.addEventListener("keydown", function () { setPadOn(false); }, { passive: true });
   window.addEventListener("blur", function () { keys = {}; touch.l = touch.r = touch.b = touch.n = false; });
   function bindTouch(id, k) {
     var el = $(id);

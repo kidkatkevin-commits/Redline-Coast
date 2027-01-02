@@ -752,3 +752,152 @@ test("the music is quiet at a standstill, brings in distorted guitars at speed, 
   assert.equal(await notesDuring(2000), 0, "the guitars should leave once the car has stopped");
   assert.deepEqual(errors, []);
 });
+
+/* ---------- controller ---------- */
+// A pretend Xbox controller. Everything below is played with it alone.
+const BTN = { A: 0, B: 1, X: 2, LB: 4, RB: 5, LT: 6, RT: 7, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+async function openWithPad(t, cfg, id = "Xbox 360 Controller (STANDARD GAMEPAD)") {
+  const { page, errors } = await openGame(t, cfg);
+  await page.evaluate((padName) => {
+    window.rumbles = [];
+    window.fakePad = {
+      id: padName, index: 0, connected: true, mapping: "standard", axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+      vibrationActuator: { playEffect: (type, o) => { window.rumbles.push(o); return Promise.resolve("complete"); } },
+    };
+    navigator.getGamepads = () => [null, window.fakePad];
+    window.fakePad.index = 1;
+  }, id);
+  const hold = (n, on = true) => page.evaluate(([b, v]) => { window.fakePad.buttons[b] = { pressed: v, value: v ? 1 : 0 }; }, [n, on]);
+  const press = async (...list) => {
+    for (const n of list) { await hold(n); await page.clock.runFor(50); await hold(n, false); await page.clock.runFor(50); }
+  };
+  const stick = (x, y) => page.evaluate((a) => { window.fakePad.axes = [a[0], a[1], 0, 0]; }, [x, y]);
+  const focused = () => page.evaluate(() => document.activeElement.id || document.activeElement.textContent);
+  // Moves with the D-pad until the control is chosen, trying each direction in turn like a player would.
+  const reach = async (want, dirs) => {
+    for (const d of dirs) { if (await focused() === want) return; await press(BTN[d]); }
+    assert.equal(await focused(), want);
+  };
+  await press(BTN.A); // wakes the controller
+  return { page, errors, hold, press, stick, focused, reach };
+}
+
+test("controller: the first press only wakes it, then a race can be started, driven, paused and quit", async (t) => {
+  const { page, errors, hold, press, stick } = await openWithPad(t, { tk: 0, tf: 0, sd: 0 });
+  assert.ok(await page.isVisible("#garbtn"), "the waking press should leave the title screen alone");
+  await press(BTN.A);
+  assert.ok(await page.isVisible("#opts"));
+  await press(BTN.START);
+  assert.match(await page.textContent("#padhint"), /RT GAS/);
+  await page.clock.runFor(COUNTDOWN_MS);
+  await hold(BTN.RT);
+  await page.clock.runFor(2000);
+  const fast = await hudNumber(page, "kmh");
+  assert.ok(fast > 50, `RT should drive, got ${fast}`);
+  await stick(0.5, 0.8); // steering with a sloppy thumb must not brake
+  await page.clock.runFor(300);
+  assert.ok(await hudNumber(page, "kmh") >= fast);
+  await stick(0, 0);
+  const tank = () => page.evaluate(() => new DOMMatrix(document.getElementById("nbar").style.transform).a);
+  const full = await tank();
+  await hold(BTN.X); await page.clock.runFor(300); await hold(BTN.X, false);
+  assert.ok(await tank() >= full, "X should be free");
+  await hold(BTN.A); await page.clock.runFor(300); await hold(BTN.A, false);
+  assert.ok(await tank() < full, "A should use nitro");
+  const before = await hudNumber(page, "kmh");
+  await hold(BTN.LT); // with the gas still held
+  await page.clock.runFor(1000);
+  assert.ok(await hudNumber(page, "kmh") < before - 30, "LT should brake even with RT held");
+  await hold(BTN.LT, false); await hold(BTN.RT, false);
+  await press(BTN.START);
+  assert.ok(await page.isVisible("#presume"));
+  await press(BTN.DOWN, BTN.DOWN);
+  await press(BTN.A);
+  assert.equal(await page.textContent("#prumble"), "Rumble: off");
+  await press(BTN.UP, BTN.A);
+  assert.ok(await page.isVisible("#garbtn"), "Quit race should return to the title");
+  assert.deepEqual(errors, []);
+});
+
+test("controller: every control on every menu can be reached", async (t) => {
+  const { page, errors, press } = await openWithPad(t, { tk: 0, tf: 0, sd: 0 });
+  // Walks the whole menu outward from where the focus starts, and lists what it could not get to.
+  const missed = () => page.evaluate(async ([U, D, L, R]) => {
+    const all = () => [...document.querySelectorAll("#card button, #card input, #snd, #lbbtn")].filter((e) => !e.disabled);
+    const seen = new Set([document.activeElement]), queue = [document.activeElement];
+    while (queue.length) {
+      const from = queue.shift();
+      for (const b of from.type === "range" ? [U, D] : [U, D, L, R]) {
+        from.focus({ preventScroll: true });
+        window.fakePad.buttons[b] = { pressed: true, value: 1 }; await window.step();
+        window.fakePad.buttons[b] = { pressed: false, value: 0 }; await window.step();
+        const at = document.activeElement;
+        if (!seen.has(at)) { seen.add(at); queue.push(at); }
+      }
+    }
+    return all().filter((e) => !seen.has(e)).map((e) => e.id || e.textContent || e.getAttribute("aria-label"));
+  }, [BTN.UP, BTN.DOWN, BTN.LEFT, BTN.RIGHT]);
+  await page.exposeFunction("step", () => page.clock.runFor(34));
+  const open = { title: null, levels: "#go", garage: "#garbtn", board: "#lbbtn", rules: "#lobbybtn" };
+  for (const [name, sel] of Object.entries(open)) {
+    if (sel) await page.evaluate((s) => document.querySelector(s).click(), sel);
+    await page.clock.runFor(50);
+    assert.deepEqual(await missed(), [], name);
+    await press(BTN.B);
+    assert.ok(await page.isVisible("#garbtn"), `${name}: B should go back to the title`);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("controller: settings, sliders, a driver name and a lobby code work without a keyboard", async (t) => {
+  const { page, errors, press, focused, reach } = await openWithPad(t, { tk: 0, tf: 0, sd: 0 });
+  await press(BTN.A, BTN.RB);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("redline-cfg")).tk), 1, "RB should pick the next level");
+  await press(BTN.B);
+  await reach("garbtn", ["DOWN", "DOWN"]);
+  await press(BTN.A);
+  await page.focus("#g-r");
+  const red = Number(await page.inputValue("#g-r"));
+  await press(red > 100 ? BTN.LEFT : BTN.RIGHT);
+  assert.equal(Number(await page.inputValue("#g-r")), red + (red > 100 ? -5 : 5));
+  await page.focus("#gname");
+  await press(BTN.A);
+  for (let i = 0; i < 12; i++) await press(BTN.X);
+  await press(BTN.DOWN, BTN.A, BTN.RIGHT, BTN.A, BTN.START); // below 1 is A, then B
+  assert.equal(await page.inputValue("#gname"), "AB");
+  await press(BTN.B);
+  assert.equal(await page.evaluate(() => localStorage.getItem("redline-name")), "AB");
+  await reach("lobbybtn", ["DOWN"]);
+  await press(BTN.A, BTN.A); // the rules, then "I agree"
+  await page.focus("#pcode");
+  await press(BTN.A, BTN.A, BTN.RIGHT, BTN.A, BTN.RIGHT, BTN.A, BTN.RIGHT, BTN.A, BTN.A); // 1 2 3 4, Done
+  assert.equal(await page.inputValue("#pcode"), "1234");
+  assert.equal(await focused(), "ljoin");
+  await press(BTN.A);
+  await page.clock.runFor(500);
+  assert.match(await page.textContent("#lb"), /FRIEND/);
+  assert.deepEqual(errors, []);
+});
+
+test("controller: crashes rumble, nitro held at the finish does not restart, and unplugging pauses", async (t) => {
+  const { page, errors, hold, press } = await openWithPad(t, { tk: 0, tf: 0, sd: 0 }, "Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)");
+  await press(BTN.A, BTN.START);
+  assert.match(await page.textContent("#padhint"), /R2 GAS/);
+  await page.clock.runFor(COUNTDOWN_MS);
+  await page.evaluate(() => { const e = new Event("gamepaddisconnected"); e.gamepad = window.fakePad; window.fakePad.connected = false; window.dispatchEvent(e); });
+  assert.ok(await page.isVisible("#presume"), "losing the controller should pause");
+  await page.evaluate(() => { window.fakePad.connected = true; });
+  await press(BTN.A, BTN.A);
+  await page.clock.runFor(3500);
+  await hold(BTN.RT); await hold(BTN.LEFT);
+  await page.clock.runFor(6000);
+  assert.ok(await page.evaluate(() => window.rumbles.length) > 0, "leaving the road should rumble");
+  for (let i = 0; i < 300 && !(await page.isVisible("#res")); i++) await page.clock.runFor(500);
+  await press(BTN.A);
+  assert.ok(await page.isVisible("#res"), "a press right after the finish should be ignored");
+  await page.clock.runFor(1000);
+  await press(BTN.A);
+  assert.ok(await page.isHidden("#overlay"), "Race again should work after that");
+  assert.deepEqual(errors, []);
+});
